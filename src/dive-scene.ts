@@ -1,10 +1,11 @@
-import { clearSegment, guidePath, verge, vergeMooring } from './cavern.js'
+import { clearSegment, emberWisp, guidePath, verge, vergeMooring } from './cavern.js'
 import { createDiveRun, type DiveSnapshot, type DiveCheckpoint } from './dive.js'
 import type { Point } from './domain.js'
 import { diveRigTuning, divePartEffects, surveyRigTuning } from './dive-rig.js'
 import { checkpointBank, mountSurvey } from './survey-panel.js'
 import { hunts, starterRig, practiceParts, type Slot } from './practice.js'
-import { makeChart, mountDive, interpolateDive } from './dive-renderer.js'
+import { inLanternLight, makeChart, mountDive, interpolateDive } from './dive-renderer.js'
+import { fullLantern } from './lantern.js'
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById('dive-' + id) as T
 const stage = element('stage'), hint = element('hint'), phase = element('phase')
@@ -52,6 +53,7 @@ async function start() {
   const chart = makeChart(element<HTMLCanvasElement>('map'))
   const options = new URLSearchParams(location.search)
   const practice = options.get('mode') === 'practice'
+  element('lantern-help').hidden = practice
   const requested = options.has('seed') ? Number(options.get('seed')) : NaN
   const explicitSeed = Number.isInteger(requested) && requested >= 0 && requested <= 0xffffffff ? requested : undefined
   let seed = explicitSeed ?? 42
@@ -83,7 +85,7 @@ async function start() {
   const arrows = new Set<string>()
   const arrowsDown = () => ({ x: Number(arrows.has('ArrowRight')) - Number(arrows.has('ArrowLeft')),
     y: Number(arrows.has('ArrowDown')) - Number(arrows.has('ArrowUp')) })
-  const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock') => run.enqueue({ tick: state.tick + 1, type })
+  const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock' | 'service' | 'lantern-toggle') => run.enqueue({ tick: state.tick + 1, type })
 
   function steer(x: number, y: number) {
     const round = (n: number) => Math.round(n * 1000) / 1000
@@ -195,6 +197,10 @@ async function start() {
     if (target.matches('input,select,textarea') || target.isContentEditable) return
     if (event.code === 'KeyM' && !event.repeat) { chartPanel.open = !chartPanel.open; return }
     if (paused || ended(state)) return
+    if (event.code === 'KeyL' && !event.repeat && !button('lantern').disabled) {
+      event.preventDefault()
+      command('lantern-toggle')
+    }
     if (event.code.startsWith('Arrow')) {
       event.preventDefault()
       guiding = ''
@@ -229,6 +235,16 @@ async function start() {
     update()
   }
   pause.onclick = togglePause
+  button('lantern').onclick = () => {
+    if (canPlay() && !paused && !ended(state) && state.lantern?.fuel) command('lantern-toggle')
+  }
+  button('service').onclick = () => {
+    if (!canPlay() || paused || state.phase !== 'steering' || !state.mooring?.nearby ||
+        !state.mooring.open || !state.lantern || state.lantern.serviceUsed) return
+    resetInputs()
+    command('service')
+    stage.focus({ preventScroll: true })
+  }
   release.onclick = () => {
     if (!canPlay() || paused || ended(state)) return
     resetInputs()
@@ -299,7 +315,7 @@ async function start() {
     if (pointer?.role === 'steer') aim = renderer.screenToWorld(pointer.point)
     else if (guiding) {
       const target = state.targets.find(t => t.id === guiding)
-      if (target) aim = guidance(state.hook, target)
+      if (target && inLanternLight(state, target) && renderer.visible(target)) aim = guidance(state.hook, target)
       if (!aim) guiding = ''
     }
     if (aim) {
@@ -336,20 +352,27 @@ async function start() {
     const dock = button('dock')
     dock.hidden = !landing?.open || !landing.nearby || landing.bank === vergeMooring.id || state.phase !== 'steering' || riding
     dock.disabled = unavailable
+    const light = state.lantern
+    const service = button('service'), serviceNote = element('service-note')
+    serviceNote.hidden = !light || !landing?.nearby || state.phase !== 'steering'
+    service.hidden = serviceNote.hidden || !landing?.open || Boolean(light?.serviceUsed)
+    service.disabled = unavailable
+    setText(service, landing?.bank === vergeMooring.id ? 'Repair & refuel' : 'Dock, repair & refuel')
+    setText(serviceNote, light?.serviceUsed ? 'Repairs and fuel have been used for this survey.' :
+      'One service per survey. Restore full chain integrity and lantern fuel.')
     if (landing) {
-      const west = state.targets.some(t => t.species === 'wisp') ? 'West leads to the sheltered Drift Wisp.' : 'Follow the western shaft down to the Gutfin pool.'
-      const east = state.targets.some(t => t.species === 'shardback') ? 'The eastern shaft holds the armored Shardback.' : 'The eastern shaft descends toward the Chain-Eater.'
-      setText(element('mooring'), landing.bank === vergeMooring.id ? 'Chain anchored at Fork Landing. ' + west + ' ' + east :
+      setText(element('mooring'), landing.bank === vergeMooring.id ?
+        'Chain anchored at Fork Landing. West leads to the Wisp pools. The eastern shaft leads down to the Chain-Eater.' :
         landing.nearby ? 'Fork Landing · Dock here to move your chain anchor and bank future hauls.' :
         'Fork Landing · Descend from town to the first fork, then steer right to the landing.')
     }
     const latched = catchActive(state), terminal = ended(state)
     if (state.phase !== 'steering') guiding = ''
-    const available = state.phase === 'steering' ? state.targets.filter(t => renderer.visible(t)) : []
+    const available = state.phase === 'steering' ? state.targets.filter(t => renderer.visible(t) && inLanternLight(state, t)) : []
     const ids = available.map(t => t.id).join('/')
     if (ids !== lastOptions || guide.options[0]?.text === 'Scanning…') {
       const previous = guide.value
-      const options = available.map(t => new Option(hunts[t.species].label, t.id))
+      const options = available.map(t => new Option(t.id === emberWisp.id ? 'Ember Wisp · +6 XP' : hunts[t.species].label, t.id))
       guide.replaceChildren(...(options.length ? options : [new Option('None in view', '')]))
       if (available.some(t => t.id === previous)) guide.value = previous
       lastOptions = ids
@@ -376,13 +399,36 @@ async function start() {
     setText(readings.integrity, Math.ceil(state.integrity) + '%')
     setText(readings.tension, Math.round(state.capture?.tension ?? 0) + '%')
     setText(readings.resistance, state.capture ? Math.ceil(100 * state.capture.resistance / state.capture.maxResistance) + '%' : '—')
+    element('light').hidden = !light || riding
+    const lamp = button('lantern')
+    lamp.disabled = unavailable || terminal || !light?.fuel
+    if (light) {
+      const mode = !light.fuel ? 'Glow' : light.dimmed ? 'Dim' : 'Bright'
+      const fuel = Math.ceil(light.fuel)
+      setText(element('fuel'), mode + ' · ' + fuel + '%')
+      const meter = element<HTMLMeterElement>('fuel-meter')
+      if (meter.value !== fuel) meter.value = fuel
+      setText(lamp, !light.fuel ? 'Lantern empty' : light.dimmed ? 'Brighten lantern' : 'Dim lantern')
+    }
+    const warnings: string[] = []
+    if (light && !terminal && !riding) {
+      if (light.biteWarning) warnings.push('Bite incoming on the empty chain! Steer back up the throat to clear the line.')
+      if (light.reachLimited) warnings.push('Chain at full reach. Steer toward your anchor.')
+      else if (state.length >= state.reach * .9) warnings.push('Nearly out of chain. Turn back or take a shorter route.')
+      if (!light.fuel) warnings.push('Fuel empty. The hook’s glow still lets you steer and haul.')
+      else if (light.fuel <= 20) {
+        if (!light.dimmed) warnings.push('Fuel low. Dim the lantern to conserve it.')
+        else warnings.push(light.serviceUsed ? 'Fuel low. The hook will keep its glow.' : 'Fuel low. Seek service at Fork Landing.')
+      }
+    }
+    setText(element('warning'), warnings.join(' '))
     const messages: Record<DiveSnapshot['phase'], string> = {
       steering: guiding ? 'Guiding hook. Drag or use arrows to take over.' : 'Drag to steer, or use the arrow keys. Touch a creature to latch.',
       latched: 'Lift, then hold again to reel. Let up to ease tension.',
       reeling: 'Pulling home. Slide sideways or use ← and → to swing.',
       aborted: state.contact ? 'Catch released. The dive has ended.' :
         landing?.bank === vergeMooring.id ? 'Returned to Fork Landing.' : 'Returned to the surface.', escaped: 'The catch slipped away.',
-      deflected: 'The hook glanced off armor.', broken: 'Chain integrity depleted.',
+      deflected: 'The hook glanced off armor.', broken: state.contact ? 'Chain integrity depleted.' : 'The Chain-Eater bit through your empty line.',
       hauled: landing?.bank === vergeMooring.id ? 'Catch hauled to Fork Landing.' : 'Catch hauled to the surface.'
     }
     const capture = state.capture
@@ -403,6 +449,7 @@ async function start() {
     } else if (canPlay() && !paused && !ended(state)) {
       const startTick = state.tick
       const startMooring = state.mooring
+      const hadService = state.lantern?.serviceUsed
       const elapsed = Math.max(0, now - previous)
       if (!document.hidden && state.phase === 'steering' && Math.hypot(state.velocity.x, state.velocity.y) > 1) {
         scrollFrames.frames++
@@ -423,9 +470,10 @@ async function start() {
         updateReadings()
         const terminal = ended(state)
         const bankChanged = state.mooring?.bank !== startMooring?.bank
-        if (survey && (terminal || bankChanged || state.mooring?.open !== startMooring?.open)) {
+        const serviced = Boolean(!hadService && state.lantern?.serviceUsed)
+        if (survey && (terminal || bankChanged || serviced || state.mooring?.open !== startMooring?.open)) {
           const docked = bankChanged && run.events().some(event => event.tick > startTick && event.type === 'mooring-docked')
-          survey.checkpoint(state, terminal, docked, hint.textContent ?? phases[state.phase])
+          survey.checkpoint(state, terminal, docked, serviced, hint.textContent ?? phases[state.phase])
         }
       }
     } else accumulated = 0
@@ -451,6 +499,7 @@ async function start() {
         const equipped = profile.rewards.map(r => r.item).filter(item => profile.equipped[item.slot] === item.id)
         tuning = surveyRigTuning(rig, equipped, saved.modifier)
         checkpoint = { capturedIds: saved.captures.map(capture => capture.targetId), integrity: saved.integrity,
+          lantern: saved.lantern ?? fullLantern(),
           mooring: { open: profile.openMoorings?.includes(vergeMooring.id) ?? false, start: checkpointBank(saved.origin) } }
         launch(surveyId !== saved.id, bellRide)
         surveyId = saved.id

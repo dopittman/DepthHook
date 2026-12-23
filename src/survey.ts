@@ -1,4 +1,5 @@
-import { verge, vergeMooring } from './cavern.js'
+import { fullLantern, isLanternState, type LanternState } from './lantern.js'
+import { emberWisp, verge, vergeMooring } from './cavern.js'
 import type { Profile } from './contract.js'
 import type { DiveBank } from './dive.js'
 import type { Point } from './domain.js'
@@ -20,6 +21,8 @@ export interface Survey {
   seed: number
   origin: Point
   integrity: number
+  lantern?: LanternState
+  serviceAttempt?: number
   targets: HuntId[]
   captures: BankedCatch[]
   failures: number
@@ -27,14 +30,14 @@ export interface Survey {
   rig: PracticeRig
   modifier: ContractModifier
   equipmentLocked: boolean
-  status: 'active' | 'completed' | 'retreated'
+  status: 'active' | 'completed' | 'retreated' | 'severed'
 }
 
 function surveyAttempt(id: string, attempt: number) { return id + '/attempt-' + attempt }
 function receipt(id: string, target: string) { return id + '/catch-' + target }
 
 function source(survey: Survey, capture: BankedCatch, first: boolean): RewardInput {
-  const xpBonus = contractModifiers[survey.modifier].xp
+  const xpBonus = contractModifiers[survey.modifier].xp + (capture.targetId === emberWisp.id ? 6 : 0)
   return {
     transactionId: capture.transactionId, attemptId: surveyAttempt(survey.id, capture.attempt),
     seed: survey.seed, species: capture.species, targetId: capture.targetId, first,
@@ -63,12 +66,31 @@ export function discoverMooring(profile: Profile, attemptId: string): Profile {
   return { ...profile, openMoorings: [vergeMooring.id] }
 }
 
-export function dockSurvey(profile: Profile, attemptId: string): Profile {
+function savedLantern(survey: Survey, state?: LanternState) {
+  if (!state) return survey.lantern
+  requireField(isLanternState(state) && state.serviceUsed === (survey.serviceAttempt !== undefined) &&
+    state.fuel <= (survey.lantern?.fuel ?? 100), 'Invalid lantern checkpoint')
+  return { fuel: state.fuel, dimmed: state.dimmed, serviceUsed: state.serviceUsed }
+}
+
+export function dockSurvey(profile: Profile, attemptId: string, state?: LanternState): Profile {
   const survey = profile.survey
   if (survey?.status !== 'active' || !survey.equipmentLocked || survey.attemptId !== attemptId) return profile
   const origin = originFor(profile, vergeMooring.id)
   if (survey.origin.x === origin.x && survey.origin.y === origin.y) return profile
-  return { ...profile, survey: { ...survey, origin } }
+  return { ...profile, survey: { ...survey, origin, lantern: savedLantern(survey, state) } }
+}
+
+export function serviceSurvey(profile: Profile, attemptId: string, dimmed: boolean): Profile {
+  const survey = profile.survey
+  if (survey?.status !== 'active' || !survey.equipmentLocked || survey.attemptId !== attemptId ||
+      survey.serviceAttempt !== undefined) return profile
+  requireField(typeof dimmed === 'boolean', 'Invalid lantern setting')
+  const origin = originFor(profile, vergeMooring.id)
+  return { ...profile, survey: { ...survey, origin, integrity: 100,
+    serviceAttempt: survey.captures.length + survey.failures + 1,
+    lantern: { fuel: 100, dimmed, serviceUsed: true },
+  } }
 }
 
 export function beginSurvey(profile: Profile, seed: number, rig = profile.workshopRig ?? starterRig, modifier: ContractModifier = 'standard', start: DiveBank = 'town'): Profile {
@@ -84,7 +106,7 @@ export function beginSurvey(profile: Profile, seed: number, rig = profile.worksh
   return {
     ...profile, surveyHistory,
     survey: {
-      id, seed, origin: originFor(profile, start), integrity: 100, targets: [...stages], captures: [],
+      id, seed, origin: originFor(profile, start), integrity: 100, lantern: fullLantern(), targets: [...stages], captures: [],
       failures: 0, attemptId: surveyAttempt(id, 1), rig: { ...rig }, modifier, equipmentLocked: true, status: 'active',
     },
   }
@@ -96,7 +118,7 @@ export function lockSurveyEquipment(profile: Profile): Profile {
     ? { ...profile, survey: { ...survey, equipmentLocked: true } } : profile
 }
 
-export function settleSurvey(profile: Profile, attemptId: string, outcome: 'hauled' | 'failed', targetId?: string, integrity?: number, bank?: DiveBank): Profile {
+export function settleSurvey(profile: Profile, attemptId: string, outcome: 'hauled' | 'failed', targetId?: string, integrity?: number, bank?: DiveBank, state?: LanternState): Profile {
   const survey = profile.survey
   if (survey?.status !== 'active' || survey.attemptId !== attemptId) return profile
   const attempt = survey.captures.length + survey.failures + 1
@@ -106,7 +128,7 @@ export function settleSurvey(profile: Profile, attemptId: string, outcome: 'haul
     return { ...profile, survey: { ...survey, failures: survey.failures + 1, equipmentLocked: false, attemptId: nextId } }
   }
   requireField(outcome === 'hauled', 'Unknown survey outcome')
-  const target = verge.creatures.find(creature => creature.id === targetId)
+  const target = [...verge.creatures, emberWisp].find(creature => creature.id === targetId)
   requireField(target, 'Unknown survey catch')
   if (survey.captures.some(capture => capture.targetId === targetId)) return profile
   requireField(validIntegrity(integrity, survey.integrity), 'Invalid banked chain integrity')
@@ -121,10 +143,16 @@ export function settleSurvey(profile: Profile, attemptId: string, outcome: 'haul
   return {
     ...profile, rewards: [...profile.rewards, reward], banked: [...profile.banked, capture.transactionId],
     survey: {
-      ...survey, captures, integrity, origin, equipmentLocked: false, attemptId: completed ? attemptId : nextId,
+      ...survey, captures, integrity, origin, lantern: savedLantern(survey, state), equipmentLocked: false, attemptId: completed ? attemptId : nextId,
       status: completed ? 'completed' : 'active',
     },
   }
+}
+
+export function severSurvey(profile: Profile, attemptId: string): Profile {
+  const survey = profile.survey
+  if (survey?.status !== 'active' || !survey.equipmentLocked || survey.attemptId !== attemptId) return profile
+  return { ...profile, survey: { ...survey, status: 'severed', equipmentLocked: false, failures: survey.failures + 1 } }
 }
 
 export function endSurvey(profile: Profile): Profile {
@@ -153,17 +181,24 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
     requireField(Array.isArray(survey.targets) && survey.targets.length === stages.length &&
       stages.every(species => survey.targets.includes(species)), 'Unknown survey objectives')
     requireField(Array.isArray(survey.captures) && count(survey.failures), 'Missing survey progress')
+    requireField(survey.lantern === undefined || isLanternState(survey.lantern), 'Invalid saved lantern')
+    const serviced = survey.serviceAttempt
+    requireField(serviced === undefined || (count(serviced) && serviced > 0 && profile.openMoorings?.includes(vergeMooring.id)), 'Invalid service attempt')
+    requireField((survey.lantern?.serviceUsed ?? false) === (serviced !== undefined), 'Invalid mooring service record')
     const seen = new Set<string>()
+    const speciesSeen = new Set<HuntId>()
     let previousAttempt = 0
     let previousIntegrity = 100
     for (const capture of survey.captures) {
-      requireField(!stages.every(species => seen.has(species)), 'Catch after survey completion')
+      requireField(!stages.every(species => speciesSeen.has(species)), 'Catch after survey completion')
       requireField(record(capture) && !seen.has(capture.targetId) &&
-        verge.creatures.some(target => target.id === capture.targetId && target.species === capture.species), 'Invalid survey catch')
+        [...verge.creatures, emberWisp].some(target => target.id === capture.targetId && target.species === capture.species), 'Invalid survey catch')
       requireField(capture.bank === undefined || capture.bank === 'town' ||
         (capture.bank === vergeMooring.id && profile.openMoorings?.includes(vergeMooring.id)), 'Unknown survey bank')
       seen.add(capture.targetId)
       requireField(count(capture.attempt) && capture.attempt > previousAttempt, 'Invalid survey capture attempt')
+      speciesSeen.add(capture.species)
+      if (serviced !== undefined && previousAttempt < serviced && serviced <= capture.attempt) previousIntegrity = 100
       previousAttempt = capture.attempt
       requireField(validIntegrity(capture.integrity, previousIntegrity), 'Invalid banked chain integrity')
       previousIntegrity = capture.integrity
@@ -173,11 +208,15 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
       bankIndex++
     }
     const complete = objectivesMet(survey.captures)
-    const attempt = survey.captures.length + survey.failures + (complete ? 0 : 1)
+    const severed = survey.status === 'severed'
+    requireField(!severed || survey.failures > 0, 'Missing final chain break')
+    const attempt = survey.captures.length + survey.failures + (complete || severed ? 0 : 1)
     requireField(count(attempt) && survey.attemptId === surveyAttempt(survey.id, attempt) &&
       (complete ? previousAttempt === attempt : previousAttempt < attempt), 'Invalid survey attempt')
+    requireField(serviced === undefined || serviced <= attempt, 'Mooring service belongs to a future attempt')
+    if (serviced !== undefined && serviced > previousAttempt) previousIntegrity = 100
     requireField(survey.integrity === previousIntegrity, 'Invalid survey integrity checkpoint')
-    requireField(complete ? survey.status === 'completed' : survey.status === 'active' || survey.status === 'retreated', 'Invalid survey status')
+    requireField(complete ? survey.status === 'completed' : survey.status === 'active' || survey.status === 'retreated' || severed, 'Invalid survey status')
     requireField(survey.status === 'active' ? index === profile.surveyHistory.length : !survey.equipmentLocked, 'Invalid survey checkpoint')
   }
   requireField(bankIndex === profile.banked.length, 'Unexpected specimen transaction')

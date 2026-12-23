@@ -1,6 +1,6 @@
-import { beginSurvey, contractModifiers, discoverMooring, dockSurvey, endSurvey, equipItem, lockSurveyEquipment, settleSurvey,
+import { beginSurvey, contractModifiers, discoverMooring, dockSurvey, endSurvey, equipItem, lockSurveyEquipment, serviceSurvey, settleSurvey, severSurvey,
   stages, unequipSlot, type ContractModifier, type Profile } from './contract.js'
-import { vergeMooring } from './cavern.js'
+import { emberWisp, vergeMooring } from './cavern.js'
 import { surveyRigTuning } from './dive-rig.js'
 import type { DiveBank, DiveSnapshot } from './dive.js'
 import { hunts, practiceParts, starterRig, type PracticeRig } from './practice.js'
@@ -52,6 +52,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   let busy = true
   let retry: (() => Promise<void>) | undefined
   let selection = ''
+  let showBreakTrace = false
 
   panel.querySelector('.survey-bench')!.append(loadout)
   button('dive-fit').hidden = get('dive-fit-hint').hidden = true
@@ -135,9 +136,10 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     if (!breach.hidden && rewards.length) {
       const reward = rewards[rewards.length - 1]
       const species = reward.item.provenance.species
+      const ember = reward.item.provenance.targetId === emberWisp.id
       get<HTMLImageElement>('survey-specimen').src = './' + species + '.svg'
-      get('survey-catch').textContent = hunts[species].label + ' banked'
-      get('survey-payout').textContent = [reward.item.name, '+' + reward.xp + ' XP',
+      get('survey-catch').textContent = (ember ? 'Ember Wisp' : hunts[species].label) + ' banked'
+      get('survey-payout').textContent = [reward.item.name, '+' + reward.xp + ' XP' + (ember ? ' (includes +6 XP for the Ember Wisp)' : ''),
         reward.materialCount + ' × ' + reward.material, reward.bossTokens ? '+1 boss token' : ''].filter(Boolean).join(' · ')
     }
     storage.hidden = !profile || view !== 'workshop' && view !== 'inspector'
@@ -161,7 +163,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     get('dive-station').hidden = view !== 'dive'
     get('dive-station').inert = Boolean(retry)
     station.setCheckpointBlocked(blocked)
-    const resultView = view === 'breach' || view === 'inspector' || view === 'failure'
+    const resultView = view === 'breach' || view === 'inspector' || view === 'failure' || view === 'workshop' && showBreakTrace
     const traceHost = resultView ? panel.querySelector('.survey-actions')! : traceParent
     if (trace.parentElement !== traceHost) traceHost.append(trace)
   }
@@ -176,6 +178,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   }
 
   function launch(bellRide = false) {
+    showBreakTrace = false
     enter('dive')
     station.launch(profile!, bellRide)
   }
@@ -185,6 +188,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     retry = undefined
     profile = undefined
     selection = ''
+    showBreakTrace = false
     station.stop()
     enter('workshop', 'Opening the local checkpoint…')
     try {
@@ -200,6 +204,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
         const status = survey?.status === 'active' ? 'Checkpoint restored. Resume from ' +
           (checkpointBank(survey.origin) === vergeMooring.id ? 'Fork Landing' : 'the winch') + ' with your banked hauls.' :
           survey?.status === 'completed' ? 'Survey complete. Your hauls are in storage.' :
+          survey?.status === 'severed' ? 'Survey ended when the Chain-Eater cut the empty line. Your banked hauls are safe.' :
           survey?.status === 'retreated' ? 'Survey closed. Your banked hauls are in storage.' : 'Choose a base rig and preview the Verge survey.'
         notice.textContent = [loaded.notice, status].filter(Boolean).join(' ')
       }
@@ -291,23 +296,34 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   return {
     load,
     live: () => view === 'dive' && !busy && !retry,
-    checkpoint(state: DiveSnapshot, terminal: boolean, docked: boolean, reason: string) {
+    checkpoint(state: DiveSnapshot, terminal: boolean, docked: boolean, serviced: boolean, reason: string) {
       if (!profile || !profile.survey || view !== 'dive' || busy || retry) return
       const attempt = profile.survey.attemptId
       let next = profile
       if (state.mooring?.open && !profile.openMoorings?.includes(vergeMooring.id)) next = discoverMooring(next, attempt)
-      if (docked) next = dockSurvey(next, attempt)
+      const lantern = state.lantern && { fuel: state.lantern.fuel, dimmed: state.lantern.dimmed, serviceUsed: state.lantern.serviceUsed }
+      if (serviced && lantern) next = serviceSurvey(next, attempt, lantern.dimmed)
+      else if (docked) next = dockSurvey(next, attempt, lantern)
       if (!terminal) {
         if (next === profile) return
         notice.textContent = 'Saving mooring…'
         void save(next, () => {
-          notice.textContent = docked ? 'Docked at Fork Landing. Reel catches here to bank them.' :
+          notice.textContent = serviced ? 'Serviced at Fork Landing. Chain repaired and lantern refilled.' :
+            docked ? 'Docked at Fork Landing. Reel catches here to bank them.' :
             'Fork Landing opened. The Bell can return here on a later survey.'
         })
         return
       }
+      if (state.phase === 'broken' && !state.contact) {
+        notice.textContent = 'Closing survey…'
+        void save(severSurvey(next, attempt), () => {
+          showBreakTrace = true
+          enter('workshop', reason + ' Survey ended. Your banked hauls are safe.')
+        })
+        return
+      }
       const hauled = state.phase === 'hauled'
-      next = settleSurvey(next, attempt, hauled ? 'hauled' : 'failed', state.contact?.targetId, state.integrity, state.mooring?.bank)
+      next = settleSurvey(next, attempt, hauled ? 'hauled' : 'failed', state.contact?.targetId, state.integrity, state.mooring?.bank, hauled ? lantern : undefined)
       notice.textContent = hauled ? 'Banking haul…' : 'Saving checkpoint…'
       void save(next, () => {
         selection = ''

@@ -24,7 +24,7 @@ export function diveRigTuning(rig: PracticeRig): DiveTuning {
 }
 
 export function surveyRigTuning(rig: PracticeRig, items: readonly Reward['item'][], modifier: ContractModifier) {
-  const tuning = { ...baseDiveRig, ...diveRigTuning(rig) }
+  const tuning = { ...baseDiveRig, ...diveRigTuning(rig), reach: 800 }
   tuning.tensionLoad += contractModifiers[modifier].load
   for (const item of items) {
     for (const roll of item.affixes) {

@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P2.4 is tagged. The developer accepted the revised steering feel and S5 and S6 connect the Verge to saved survey rewards and the first Bell stop. **Next milestone:** S7, chain reach, lantern light and mooring service. Device-specific S4 observations and physical scrolling measurements are still open. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P2.4 is tagged. The developer accepted the revised steering feel and S5–S7 connect the Verge to saved survey rewards, the Bell, chain reach and lantern light. **Current gate:** S8, observed navigation with three to five first-time players. Device-specific S4 observations and physical scrolling measurements are still open. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision came when the developer hauled a creature, understood why the chain nearly broke, and chose to cast again. P1.4 records it. The second comes at the end of phase S, when someone steers down, drags a catch home along the way they came, and chooses to dive again by a different route. The third comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after all three decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -415,3 +415,18 @@ After opening the landing, choose **Diving Bell to Fork Landing** in a new surve
 **Verification.** All 69 unit tests and the full Chromium gate passed. Keyboard and portrait touch each opened the landing from town, docked, reloaded, started a later survey by Bell, and hauled a Shardback and Wisp to the landing in the same survey. An interrupted discovery write on touch left the landing locked in storage. Retry saved the unlock and enabled docking. The browser Shardback trace reproduced at 30 and 60 fps. The domain additionally verified a town-origin haul crossing the landing, a route missing it, a locked Bell departure, and the path past the Shardback to the boss. The S5 database upgraded in place. A tab running the earlier town-only build could no longer reopen it to roll back a valid landing save.
 
 **Next owner.** The primary coordinates S7 reach, bright and dim lantern behavior, chain danger and once-per-dive mooring service. Physical iPhone timing remains open.
+
+
+### S7 · Chain reach and lantern light
+
+The survey's starter chain reaches 80 m along its actual bends. On the seed-42 deep route the boss latch needs 88.9 m from town and 68.5 m from Fork Landing. The chain warns with 10% remaining and stops paying out at its limit. Existing reach affixes still extend it. Rewardless practice and earlier trace versions keep their recorded tuning.
+
+Press **L** or use the lantern button to dim it. Bright light lasts 140 seconds and shows 28 m around the hook. Dim light lasts 455 seconds and shows 15.5 m. The gauge warns at 20% fuel. At zero fuel a 7.8 m glow still allows steering and hauling. A fueled dim lantern reveals an Ember Wisp in the western pocket. It uses the Wisp encounter and counts toward the Wisp objective. Its bank pays 16 XP on standard conditions. Brightening after contact keeps the latch.
+
+Fork Landing offers one full refill and repair per survey, shared across its banked catches and reloads. The service counts only when its checkpoint saves. An empty chain exposed to the Chain-Eater gives a bite warning. Moving it clear prevents damage. Each bite costs 25 integrity, with a two-second exposure window in bright light and one second in dim light or on the empty glow. A severed empty chain ends the survey and preserves its receipts.
+
+**Evidence.** Keyboard and portrait Chromium touch each wore down a chain, banked a Shardback, serviced once, reloaded, and banked a Wisp and an Ember Wisp. The browser hauls matched headless replay at 30 and 60 fps. A near-empty saved lantern showed the fuel warning and ran dry during play. Leaving the empty chain in reach of the boss ended the survey with all three receipts intact. Both browser runs showed the near-limit warning and then the full 80 m stop on a fresh town departure. All 76 unit tests passed, including both full fuel lifetimes and bite evasion. Physical iPhone timing remains open.
+
+### S8 · Waiting for first-time players
+
+The [observer sheet](Playtests/S8-observer.md) includes a neutral opening, a participant log and the gate counts. The developer arranges the phone and desktop sessions. The primary scores the observations against the three signs above and records the decision on Bell access with the developer. No participant observations have been submitted. P3 follows the S8 gate.

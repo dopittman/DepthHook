@@ -1,7 +1,7 @@
 import type PhaserAPI from 'phaser'
 import type { Point } from './domain.js'
 import type { DiveSnapshot } from './dive.js'
-import { verge, vergeMooring } from './cavern.js'
+import { emberWisp, verge, vergeMooring } from './cavern.js'
 import { tracePath } from './phaser.js'
 import { waterCurrent } from './hook-physics.js'
 import { underwaterPose } from './underwater.js'
@@ -14,6 +14,38 @@ interface DiveRenderer {
   screenToWorld(point: Point): Point
   worldToScreen(point: Point): Point
   visible(point: Point): boolean
+}
+
+export function inLanternLight(state: DiveSnapshot, point: Point) {
+  return !state.lantern || Math.hypot(point.x - state.hook.x, point.y - state.hook.y) <= state.lantern.radius
+}
+
+function makeLanternLight(scene: PhaserAPI.Scene) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 512
+  const ctx = canvas.getContext('2d')!
+  const falloff = ctx.createRadialGradient(256, 256, 0, 256, 256, 256)
+  falloff.addColorStop(0, 'rgba(255, 200, 109, .17)')
+  falloff.addColorStop(.55, 'rgba(222, 186, 118, .03)')
+  falloff.addColorStop(.83, 'rgba(7, 16, 19, .22)')
+  falloff.addColorStop(1, 'rgba(7, 16, 19, .86)')
+  ctx.fillStyle = falloff
+  ctx.fillRect(0, 0, 512, 512)
+  scene.textures.addCanvas('lantern-falloff', canvas)
+  const glow = scene.add.image(0, 0, 'lantern-falloff')
+  const dark = scene.add.graphics()
+  return (hook: Point, radius?: number) => {
+    dark.clear()
+    glow.setVisible(radius !== undefined)
+    if (radius === undefined) return
+    glow.setPosition(hook.x, hook.y).setDisplaySize(radius * 2, radius * 2)
+    const x = hook.x - radius, y = hook.y - radius, right = hook.x + radius, bottom = hook.y + radius
+    dark.fillStyle(0x071013, .86)
+    if (y > 0) dark.fillRect(0, 0, verge.width, y)
+    if (bottom < verge.height) dark.fillRect(0, bottom, verge.width, verge.height - bottom)
+    if (x > 0) dark.fillRect(0, y, x, radius * 2)
+    if (right < verge.width) dark.fillRect(right, y, verge.width - right, radius * 2)
+  }
 }
 
 function terrain(scene: PhaserAPI.Scene) {
@@ -136,7 +168,8 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
           const landingLabel = this.add.text(vergeMooring.x, vergeMooring.y + 13, vergeMooring.name, {
             fontFamily: 'Georgia, serif', fontSize: '12px', color: '#f1dfbc', backgroundColor: '#1c2825', padding: { x: 4, y: 1 },
           }).setOrigin(.5, 0)
-          const sprites = new Map(verge.creatures.map(target => [
+          const drawLight = makeLanternLight(this)
+          const sprites = new Map<string, PhaserAPI.GameObjects.Image>([...verge.creatures, emberWisp].map(target => [
             target.id, this.add.image(target.x, target.y, target.species).setDisplaySize(target.radius * 2, target.radius * 2)
           ]))
           const marks = this.add.graphics()
@@ -184,6 +217,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             origin.y = clamp(origin.y, 0, Math.max(0, verge.height - h))
             camera.setScroll(origin.x, origin.y)
             drawCurrents(currents, origin, w, h, state.tick, reduced)
+            drawLight(focus, state.lantern?.radius)
             landing.clear()
             landingLabel.setVisible(Boolean(state.mooring))
             if (state.mooring) {
@@ -205,9 +239,14 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               tracePath(marks.lineStyle(3, 0x151d1b), chain).strokePath()
               tracePath(marks.lineStyle(1.6, tension > 75 ? 0xf08e66 : 0xd3a776), chain).strokePath()
             }
-            for (const [id, sprite] of sprites) sprite.setVisible(state.targets.some(t => t.id === id))
+            for (const sprite of sprites.values()) sprite.setVisible(false)
             for (const t of state.targets) {
-              sprites.get(t.species)?.setPosition(t.x, t.y)
+              if (ridingBell || !inLanternLight(state, t)) continue
+              sprites.get(t.id)?.setPosition(t.x, t.y).setVisible(true)
+              if (t.id === emberWisp.id) {
+                marks.lineStyle(1, 0xffb365, .8).strokeCircle(t.x, t.y, t.radius + 2)
+                marks.fillStyle(0xffb365).fillCircle(t.x, t.y - t.radius - 6, 2)
+              }
               if (state.contact?.targetId === t.id) marks.lineStyle(1.4, 0xd2c39c).strokeCircle(t.x, t.y, t.radius + 3)
             }
             hook.setPosition(state.hook.x, state.hook.y).setRotation(angle).setVisible(!ridingBell)
@@ -236,12 +275,13 @@ export function makeChart(canvas: HTMLCanvasElement) {
     reset() { explored.clear(); lastKey = '' },
     draw(state: DiveSnapshot) {
       const col = Math.floor(state.hook.x / tileSize), row = Math.floor(state.hook.y / tileSize)
-      const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length, state.mooring?.open].join('/')
+      const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length, state.mooring?.open, state.lantern?.radius].join('/')
       if (key === lastKey) return
       lastKey = key
       const cols = rows[0].length
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        if (rows[row + dy]?.[col + dx] === '.') explored.add((row + dy) * cols + col + dx)
+        const tile = { x: (col + dx + .5) * tileSize, y: (row + dy + .5) * tileSize }
+        if (rows[row + dy]?.[col + dx] === '.' && inLanternLight(state, tile)) explored.add((row + dy) * cols + col + dx)
       }
       const { width, height } = canvas
       const discovered = [...explored]
@@ -297,6 +337,8 @@ export function interpolateDive(before: DiveSnapshot, now: DiveSnapshot, fractio
   const sameCorners = before.route.length === now.route.length &&
     now.route.slice(0, -1).every((p, i) => p.x === before.route[i].x && p.y === before.route[i].y)
   const hook = sameCorners ? blend(before.hook, now.hook) : now.hook
-  return { ...now, hook, route: [...now.route.slice(0, -1), hook], targets: now.targets.map((t, i) =>
-    ({ ...t, ...blend(before.targets[i], t) })) }
+  return { ...now, hook, route: [...now.route.slice(0, -1), hook], targets: now.targets.map(target => {
+    const previous = before.targets.find(t => t.id === target.id)
+    return previous ? { ...target, ...blend(previous, target) } : target
+  }) }
 }

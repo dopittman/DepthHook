@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { contractTuning, decodeProfile, equipItem, freshProfile, startContract, finishAttempt,
-  beginSurvey, discoverMooring, dockSurvey, endSurvey, lockSurveyEquipment, settleSurvey, lockEquipment, retreat, unequipSlot, validateProfile, stages } from '../dist/contract.js'
+  beginSurvey, discoverMooring, dockSurvey, serviceSurvey, endSurvey, lockSurveyEquipment, settleSurvey, lockEquipment, retreat, unequipSlot, validateProfile, stages } from '../dist/contract.js'
 import { starterRig } from '../dist/practice.js'
 
 function settle(profile, outcome = 'hauled') {
@@ -287,4 +287,45 @@ test('Fork Landing stays open across retreats, reloads and later Bell departures
   const old = settleSurvey(first, id, 'hauled', 'wisp', 99)
   delete old.survey.captures[0].bank
   assert.deepEqual(decodeProfile(structuredClone(old)), old)
+})
+
+test('one landing service survives reload and allows a repaired rig to bank a dim-water specimen', () => {
+  const fresh = beginSurvey(freshProfile(), 42)
+  const opened = discoverMooring(fresh, fresh.survey.attemptId)
+  const first = settleSurvey(opened, opened.survey.attemptId, 'hauled', 'shardback', 38, 'fork-landing',
+    { dimmed: false, serviceUsed: false, fuel: 62 })
+  const active = lockSurveyEquipment(first)
+  assert.equal(serviceSurvey(first, first.survey.attemptId, true), first)
+  assert.equal(serviceSurvey(active, fresh.survey.attemptId, true), active)
+  assert.throws(() => serviceSurvey(fresh, fresh.survey.attemptId, true), /Reach Fork Landing/)
+  const serviced = serviceSurvey(active, active.survey.attemptId, true)
+  assert.equal(serviced.survey.integrity, 100)
+  assert.deepEqual(serviced.survey.lantern, { fuel: 100, dimmed: true, serviceUsed: true })
+  assert.equal(serviceSurvey(serviced, active.survey.attemptId, true), serviced)
+  const restored = decodeProfile(structuredClone(serviced))
+  const rare = settleSurvey(restored, restored.survey.attemptId, 'hauled', 'ember-wisp', 95, 'fork-landing',
+    { dimmed: true, serviceUsed: true, fuel: 93.4 })
+  validateProfile(rare)
+  assert.equal(rare.rewards[1].xp, 16)
+  assert.equal(rare.rewards[1].item.provenance.species, 'wisp')
+  assert.equal(settleSurvey(rare, restored.survey.attemptId, 'hauled', 'ember-wisp', 95), rare)
+  const again = lockSurveyEquipment(rare)
+  assert.equal(serviceSurvey(again, again.survey.attemptId, false), again)
+  assert.throws(() => settleSurvey(again, again.survey.attemptId, 'hauled', 'gutfin', 94, 'town',
+    { dimmed: false, serviceUsed: true, fuel: 100 }), /lantern checkpoint/)
+  let ended = settleSurvey(again, again.survey.attemptId, 'hauled', 'gutfin', 90)
+  ended = settleSurvey(lockSurveyEquipment(ended), ended.survey.attemptId, 'hauled', 'chain-eater', 89)
+  assert.equal(ended.survey.status, 'completed')
+  validateProfile(ended)
+  const next = beginSurvey(ended, 43)
+  assert.deepEqual(next.survey.lantern, { fuel: 100, dimmed: false, serviceUsed: false })
+  for (const corrupt of [
+    p => { p.survey.serviceAttempt = 0 }, p => { p.survey.serviceAttempt = 8 },
+    p => { p.survey.lantern.fuel = -1 }, p => { p.survey.lantern.serviceUsed = false },
+    p => { delete p.survey.serviceAttempt; p.survey.lantern.serviceUsed = false },
+  ]) {
+    const changed = structuredClone(rare)
+    corrupt(changed)
+    assert.throws(() => decodeProfile(changed))
+  }
 })

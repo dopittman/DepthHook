@@ -20,6 +20,7 @@
       <div id="survey-preview" hidden>
         <p>Bring these specimens back to your chain anchor in any order. Each haul banks its reward and saves the chain’s remaining integrity.</p>
         <ul id="survey-targets"></ul>
+        <p>Dim the lantern in the western pocket to lure an Ember Wisp worth 6 extra XP. Dim light gives you less warning of a bite.</p>
         <label for="survey-modifier">Current</label>
         <select id="survey-modifier"></select><p id="survey-condition"></p>
         <div id="survey-departure" hidden><label for="survey-start">Departure</label>
@@ -59,10 +60,18 @@
           <div><dt>Tension</dt><dd id="dive-tension">—</dd></div>
           <div><dt>Resistance</dt><dd id="dive-resistance">—</dd></div>
         </dl>
+        <div class="lantern-controls" id="dive-light" hidden>
+          <label for="dive-fuel-meter">Lantern <span id="dive-fuel">Bright · 100%</span></label>
+          <meter id="dive-fuel-meter" min="0" max="100" low="20" high="100" optimum="100" value="100"></meter>
+          <button id="dive-lantern" aria-keyshortcuts="L" disabled>Dim lantern</button>
+        </div>
+        <p class="resource-warning" id="dive-warning" role="status" aria-atomic="true"></p>
         <div class="controls"><button id="dive-reel" class="primary" disabled>Hold to reel</button><button id="dive-release" disabled>Let go</button><button id="dive-pause" disabled>Pause</button></div>
         <button id="dive-skip-ride" hidden>Skip Bell ride</button>
         <p class="notice" id="dive-hint" role="status">Opening the winch…</p>
-        <div id="dive-landing" hidden><p id="dive-mooring"></p><button id="dive-dock" hidden>Dock at Fork Landing</button></div>
+        <div id="dive-landing" hidden><p id="dive-mooring"></p><button id="dive-dock" hidden>Dock at Fork Landing</button>
+          <button id="dive-service" hidden>Dock, repair &amp; refuel</button><p id="dive-service-note" hidden></p>
+        </div>
         <button id="dive-retry" hidden>Reload cavern</button>
         <button class="primary" id="dive-new" hidden>Dive again</button>
       </section>
@@ -86,6 +95,7 @@
         <details class="settings"><summary>Controls &amp; settings</summary>
           <p>Drag toward a creature or steer with the arrow keys. Once latched, lift and press again to pull. Slide sideways while pulling to swing, or use ← and → with Space. Release to ease tension.</p>
           <p>Space reels, M opens the chart, and Esc pauses.</p>
+          <p id="dive-lantern-help" hidden>L dims or brightens the lantern. Dim light lasts longer and attracts the Ember Wisp, but shortens bite warnings. Fork Landing can repair the chain and refill the lantern once per survey.</p>
           <label><input type="checkbox" id="dive-toggle"> Tap to start or stop reeling</label>
           <label><input type="checkbox" id="dive-motion"> Reduce camera movement</label>
         </details>

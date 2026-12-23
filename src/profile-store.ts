@@ -12,9 +12,9 @@ export class StaleProfileError extends Error {
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    // A tab running the town-only build must not attempt backup recovery on a
-    // valid Fork Landing checkpoint. Its version-1 opens now fail before reads.
-    const request = indexedDB.open(databaseName, 2);
+    // Older tabs may interpret a repaired chain or an Ember Wisp receipt as a
+    // corrupt save. Fence off their recovery logic before they can read or write.
+    const request = indexedDB.open(databaseName, 3);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(slot)) request.result.createObjectStore(slot);
     };

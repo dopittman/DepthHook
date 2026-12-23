@@ -48,6 +48,7 @@ try {
     const survey = model.beginSurvey(model.freshProfile(), 42);
     const old = model.settleSurvey(survey, survey.survey.attemptId, 'hauled', 'wisp', 95);
     delete old.survey.captures[0].bank;
+    delete old.survey.lantern;
     old.revision = 17;
     await new Promise((resolve, reject) => {
       const open = indexedDB.open('gravehook-profile', 1);
@@ -64,15 +65,15 @@ try {
       };
     });
     const current = await store.load();
-    const oldOpenError = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('gravehook-profile', 1);
+    const oldOpenErrors = await Promise.all([1, 2].map(version => new Promise((resolve, reject) => {
+      const open = indexedDB.open('gravehook-profile', version);
       open.onsuccess = () => { open.result.close(); reject(Error('Older game reopened the slot')); };
       open.onerror = () => resolve(open.error.name);
-    });
-    return { old, current, oldOpenError };
+    })));
+    return { old, current, oldOpenErrors };
   });
   assert.deepEqual(upgraded.current.profile, upgraded.old);
-  assert.equal(upgraded.oldOpenError, 'VersionError');
+  assert.deepEqual(upgraded.oldOpenErrors, ['VersionError', 'VersionError']);
   await historical.close();
   const [fresh, peer] = await Promise.all([first, second].map(page => page.evaluate(async () => {
     window.session = (await store.load()).profile;
