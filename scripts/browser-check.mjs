@@ -214,6 +214,8 @@ async function exercise(browser, baseURL, renderer, touch) {
     const after = await canvas.boundingBox();
     assert.ok(Math.abs(before.width - after.width) > 10, 'Resize must change the canvas width');
     await checkMarks(page, canvas, expected);
+    await page.getByTestId('abort').click();
+    await page.waitForFunction(() => window.gravehookSnapshot.phase === 'aborted');
     await checkManual(page, canvas, touch, { x: 180, y: 500 }, 'latched');
     assert.deepEqual(await page.evaluate(() => window.gravehookSnapshot.contact), expectedContact);
     if (renderer === 'phaser') await checkLiveReel(page, touch);

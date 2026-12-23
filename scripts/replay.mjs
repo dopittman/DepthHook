@@ -4,15 +4,15 @@ import { fixture, fixtures } from '../dist/fixture.js';
 import { createRun } from '../dist/run.js';
 
 export function replay(fps, recording = fixture) {
-  const run = createRun(recording.seed, recording.commands);
-  for (let frame = 0; frame < fps * 5; frame++) {
+  const run = createRun(recording.seed, recording.commands, recording.encounter);
+  for (let frame = 0; frame < fps * 30; frame++) {
     const state = run.advance(1000 / fps);
     if (!run.isActive()) {
       assert.deepEqual(run.events(), recording.expectedEvents);
       return state;
     }
   }
-  throw new Error(`${recording.id} still running after five seconds at ${fps} fps`);
+  throw new Error(`${recording.id} still running after thirty seconds at ${fps} fps`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

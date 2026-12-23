@@ -1,21 +1,63 @@
 import { createRun } from './run.js';
 import { fixture, reelFixture } from './fixture.js';
-import type { GameCommand, Snapshot } from './domain.js';
+import { isTerminal, starterTuning, type EncounterTuning, type GameCommand, type Snapshot } from './domain.js';
+import { hunts, practiceParts, starterRig, practiceEncounter, type HuntId, type PracticeRig } from './practice.js';
 
 import { startFrames } from './platform.js';
-import { mountRenderer } from './renderer.js';
+import { mountRenderer, renderPose } from './renderer.js';
+import { mountRigAudio } from './rig-audio.js';
+import { downloadTrace } from './trace.js';
 const shaft = document.querySelector<HTMLElement>('#shaft')!;
 const phase = document.querySelector<HTMLElement>('#phase')!;
 const tick = document.querySelector<HTMLElement>('#tick')!;
 const result = document.querySelector<HTMLOutputElement>('output')!;
 const replay = document.querySelector<HTMLButtonElement>('[data-testid="replay"]')!;
 const replayReel = document.querySelector<HTMLButtonElement>('[data-testid="replay-reel"]')!;
+const saveTrace = document.querySelector<HTMLButtonElement>('[data-testid="save-trace"]')!;
 const reel = document.querySelector<HTMLButtonElement>('[data-testid="reel"]')!;
 const distance = document.querySelector<HTMLElement>('#distance')!;
 const resistance = document.querySelector<HTMLElement>('#resistance')!;
 const tension = document.querySelector<HTMLElement>('#tension')!;
+const integrity = document.querySelector<HTMLElement>('#integrity')!;
+const abort = document.querySelector<HTMLButtonElement>('[data-testid="abort"]')!;
+const cast = document.querySelector<HTMLButtonElement>('[data-testid="cast"]')!;
+const toggleMode = document.querySelector<HTMLInputElement>('[data-testid="reel-toggle"]')!;
+const aimTarget = document.querySelector<HTMLSelectElement>('#aim-target')!;
+const practice = document.querySelector<HTMLFieldSetElement>('#practice')!;
+const hunt = document.querySelector<HTMLSelectElement>('#hunt')!;
+const hint = document.querySelector<HTMLElement>('#hunt-hint')!;
+const threat = document.querySelector<HTMLElement>('#threat')!;
+const drawAudio = mountRigAudio(document.querySelector<HTMLInputElement>('#rig-sounds')!);
+const rig: PracticeRig = { ...starterRig };
+const slots = (['hook', 'chain', 'winch'] as const).map(slot => {
+  const select = document.querySelector<HTMLSelectElement>('#' + slot)!;
+  const effect = document.querySelector<HTMLElement>('#' + slot + '-effect')!;
+  for (const part of practiceParts[slot]) select.add(new Option(part.label, part.id));
+  return { slot, select, effect };
+});
+for (const [id, entry] of Object.entries(hunts)) hunt.add(new Option(entry.label, id));
 let run = createRun(fixture.seed, []);
 let state = run.snapshot();
+let initialTargets = state.targets;
+function updateAimTargets() {
+  const selectedId = aimTarget.value;
+  initialTargets = [...state.targets].sort((a, b) => a.y - b.y);
+  aimTarget.replaceChildren(...initialTargets.map(t => new Option(t.id.replaceAll('-', ' '), t.id)));
+  if (initialTargets.some(t => t.id === selectedId)) aimTarget.value = selectedId;
+}
+function readPractice() {
+  const id = hunt.value as HuntId;
+  hint.textContent = hunts[id].hint;
+  for (const { slot, select, effect } of slots) {
+    rig[slot] = select.value;
+    effect.textContent = practiceParts[slot].find(part => part.id === select.value)!.effect;
+  }
+  return practiceEncounter(id, rig);
+}
+let tuning = readPractice();
+let activeSeed = fixture.seed;
+let activeEncounter: EncounterTuning = {};
+updateAimTargets();
 let stopFrames: (() => void) | undefined;
 let commandsInUse: GameCommand[] = [];
 let playingRecording = false;
@@ -29,17 +71,56 @@ const renderer = await mountRenderer(choice, shaft).catch(error => {
   result.value = 'Renderer unavailable. Try switching renderer.';
   throw error;
 });
+const outcomes: Partial<Record<Snapshot['phase'], string>> = {
+  hauled: 'Hauled to the surface.',
+  broken: 'Chain broke. Integrity depleted.',
+  aborted: 'Cast aborted.',
+  escaped: 'Target escaped beyond chain reach.',
+  deflected: 'Hook deflected by armor.',
+  missed: 'No contact.',
+};
+
+function canCast(s: Snapshot) {
+  return (s.phase === 'ready' && commandsInUse.length === 0) || isTerminal(s.phase);
+}
+
+function captureMessage(s: Snapshot) {
+  const outcome = outcomes[s.phase];
+  if (outcome) return outcome + ' Cast again when ready.';
+  if (s.contact) {
+    const messages = [`${s.contact.targetId} · tick ${s.contact.tick}`];
+    if (s.capture?.distance === 0 && s.capture.resistance > 0) messages.push('Resistance remains');
+    if (s.capture && s.capture.tension > (activeEncounter.safeTension ?? starterTuning.safeTension)) messages.push('High tension — release to relieve strain');
+    return messages.join(' · ');
+  }
+  return s.phase === 'casting' ? 'Cast in flight' : 'Awaiting cast';
+}
 function render(s: Snapshot) {
-  renderer.draw(s);
+  const frame = run.renderFrame();
+  renderer.draw(renderPose(s, frame.previous, frame.fraction));
+  drawAudio(s);
   tick.textContent = String(s.tick);
+  saveTrace.disabled = s.tick === 0;
   phase.textContent = s.phase;
   distance.textContent = s.capture?.distance.toFixed(1) ?? '—';
   resistance.textContent = s.capture?.resistance.toFixed(1) ?? '—';
   tension.textContent = s.capture?.tension.toFixed(1) ?? '—';
-  reel.disabled = playingRecording || (s.phase !== 'latched' && s.phase !== 'reeling');
+  integrity.textContent = s.capture?.integrity.toFixed(1) ?? '—';
+  const canReel = s.phase === 'latched' || s.phase === 'reeling';
+  if (!canReel) reelInput = null;
+  abort.disabled = playingRecording || canCast(s);
+  cast.disabled = !canCast(s);
+  aimTarget.disabled = cast.disabled;
+  practice.disabled = cast.disabled;
+  const cue = s.threat;
+  threat.hidden = !cue;
+  const threatLabel = cue ? `${cue.stage === 'warning' ? 'Incoming' : 'Active'} · ${cue.label}${cue.bossPhase === 2 ? ' · Phase 2' : ''}` : '';
+  if (threat.textContent !== threatLabel) threat.textContent = threatLabel;
+  reel.disabled = playingRecording || !canReel;
   reel.setAttribute('aria-pressed', String(s.phase === 'reeling'));
-  const message = s.contact ? `${s.contact.targetId} · tick ${s.contact.tick}`
-    : s.phase === 'missed' ? 'No contact' : s.phase === 'casting' ? 'Cast in flight' : 'Awaiting cast';
+  const reelLabel = toggleMode.checked ? (s.phase === 'reeling' ? 'Stop reeling' : 'Start reeling') : 'Hold to reel';
+  if (reel.textContent !== reelLabel) reel.textContent = reelLabel;
+  const message = captureMessage(s);
   if (result.value !== message) result.value = message;
 }
 
@@ -54,22 +135,43 @@ function advance(elapsedMs: number) {
   return active;
 }
 
-function start(seed: number, commands: readonly GameCommand[], recording = false) {
+function start(seed: number, commands: readonly GameCommand[], recording = false, encounter: EncounterTuning = tuning) {
   stopFrames?.();
   castPointer = null;
   reelInput = null;
   commandsInUse = [...commands];
   playingRecording = recording;
-  run = createRun(seed, commands);
+  activeSeed = seed;
+  activeEncounter = encounter;
+  run = createRun(seed, commands, encounter);
   state = run.snapshot();
+  updateAimTargets();
   render(state);
-  stopFrames = startFrames(advance);
+  stopFrames = commands.length ? startFrames(advance) : undefined;
 }
 
 Object.defineProperty(window, 'gravehookEvents', { get: () => run.events() });
 Object.defineProperty(window, 'gravehookSnapshot', { get: () => structuredClone(state) });
-replay.addEventListener('click', () => start(fixture.seed, fixture.commands, true));
-replayReel.addEventListener('click', () => start(reelFixture.seed, reelFixture.commands, true));
+function playRecording(recording: typeof fixture) {
+  hunt.value = 'wisp';
+  for (const { slot, select } of slots) select.value = starterRig[slot];
+  tuning = readPractice();
+  start(recording.seed, recording.commands, true, recording.encounter ?? {});
+}
+replay.addEventListener('click', () => playRecording(fixture));
+replayReel.addEventListener('click', () => playRecording(reelFixture));
+saveTrace.addEventListener('click', () => downloadTrace(activeSeed, commandsInUse, activeEncounter, state.tick));
+practice.addEventListener('change', () => {
+  if (!canCast(state)) return;
+  tuning = readPractice();
+  start(fixture.seed, []);
+});
+cast.addEventListener('click', () => {
+  const target = initialTargets.find(target => target.id === aimTarget.value);
+  if (target && canCast(state)) {
+    start(fixture.seed, [{ tick: 1, type: 'cast', aim: { x: target.x, y: target.y } }]);
+  }
+});
 
 function aimAt(event: PointerEvent) {
   const bounds = shaft.getBoundingClientRect();
@@ -79,7 +181,7 @@ function aimAt(event: PointerEvent) {
 }
 
 shaft.addEventListener('pointerdown', event => {
-  if (castPointer !== null || !event.isPrimary || event.button !== 0 || !aimAt(event)) return;
+  if (!canCast(state) || castPointer !== null || !event.isPrimary || event.button !== 0 || !aimAt(event)) return;
   castPointer = event.pointerId;
   shaft.setPointerCapture(castPointer);
 });
@@ -87,7 +189,9 @@ shaft.addEventListener('pointerup', event => {
   if (castPointer !== event.pointerId) return;
   castPointer = null;
   const aim = aimAt(event);
-  if (aim && (aim.x !== 180 || aim.y !== 30)) start(fixture.seed, [{ tick: 1, type: 'cast', aim }]);
+  if (aim && canCast(state) && (aim.x !== 180 || aim.y !== 30)) {
+    start(fixture.seed, [{ tick: 1, type: 'cast', aim }]);
+  }
 });
 function cancel(event: PointerEvent) {
   if (event.pointerId === castPointer) castPointer = null;
@@ -95,7 +199,7 @@ function cancel(event: PointerEvent) {
 shaft.addEventListener('pointercancel', cancel);
 shaft.addEventListener('lostpointercapture', cancel);
 
-function queueReel(type: 'reel-start' | 'reel-stop') {
+function queueAction(type: 'reel-start' | 'reel-stop' | 'abort') {
   const command = { type, tick: state.tick + 1 };
   run.enqueue(command);
   commandsInUse.push(command);
@@ -105,18 +209,18 @@ function queueReel(type: 'reel-start' | 'reel-stop') {
 function beginReel(input: number | string) {
   if (reel.disabled || reelInput !== null) return false;
   reelInput = input;
-  queueReel('reel-start');
+  queueAction('reel-start');
   return true;
 }
 
 function releaseReel() {
   if (reelInput === null) return;
   reelInput = null;
-  queueReel('reel-stop');
+  queueAction('reel-stop');
 }
 
 reel.addEventListener('pointerdown', event => {
-  if (event.isPrimary && event.button === 0 && beginReel(event.pointerId)) {
+  if (!toggleMode.checked && event.isPrimary && event.button === 0 && beginReel(event.pointerId)) {
     reel.setPointerCapture(event.pointerId);
   }
 });
@@ -128,6 +232,10 @@ reel.addEventListener('pointercancel', endPointer);
 reel.addEventListener('lostpointercapture', endPointer);
 reel.addEventListener('keydown', event => {
   if (event.key !== ' ' && event.key !== 'Enter') return;
+  if (toggleMode.checked) {
+    if (event.repeat) event.preventDefault();
+    return;
+  }
   event.preventDefault();
   if (!event.repeat) beginReel(event.key);
 });
@@ -137,6 +245,29 @@ reel.addEventListener('keyup', event => {
   releaseReel();
 });
 reel.addEventListener('blur', releaseReel);
+reel.addEventListener('click', () => {
+  if (!toggleMode.checked) return;
+  if (reelInput === 'toggle') releaseReel();
+  else beginReel('toggle');
+});
+toggleMode.addEventListener('change', () => {
+  releaseReel();
+  render(state);
+});
+function abortCast() {
+  castPointer = null;
+  if (abort.disabled) return;
+  abort.disabled = true;
+  reelInput = null;
+  queueAction('abort');
+}
+abort.addEventListener('click', abortCast);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !event.repeat && (castPointer !== null || !abort.disabled)) {
+    event.preventDefault();
+    abortCast();
+  }
+});
 function cancelInputs() {
   castPointer = null;
   releaseReel();

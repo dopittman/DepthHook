@@ -2,7 +2,7 @@ import type { Snapshot } from './domain.js'
 
 export interface ShaftAssets {
   shaft: HTMLImageElement
-  wisp: HTMLImageElement
+  creatures: Record<string, HTMLImageElement>
   hook: HTMLImageElement
 }
 export interface ShaftRenderer { draw(state: Snapshot): void }
@@ -22,9 +22,24 @@ export async function mountRenderer(name: 'pixi' | 'phaser', host: HTMLElement) 
     script.onerror = () => reject(new Error('Could not load ' + name))
     document.head.append(script)
   })
-  const [shaft, wisp, hook, adapter] = await Promise.all([
-    image('shaft'), image('wisp'), image('hook'),
+  const [shaft, wisp, gutfin, shardback, boss, hook, adapter] = await Promise.all([
+    image('shaft'), image('wisp'), image('gutfin'), image('shardback'), image('chain-eater'), image('hook'),
     name === 'pixi' ? import('./pixi.js') : import('./phaser.js'), vendor
   ])
-  return adapter.mount(host, { shaft, wisp, hook })
+  return adapter.mount(host, { shaft, creatures: { wisp, gutfin, shardback, 'chain-eater': boss }, hook })
+}
+
+// Smooth moving sprites between completed ticks. Show phase changes and idle poses immediately.
+export function renderPose(state: Snapshot, previous: Snapshot, fraction: number): Snapshot {
+  if (previous.phase !== state.phase || previous.tick + 1 !== state.tick ||
+      (state.phase !== 'casting' && state.phase !== 'reeling')) return state
+  const blend = (a: number, b: number) => a + (b - a) * fraction
+  return {
+    ...state,
+    hook: { x: blend(previous.hook.x, state.hook.x), y: blend(previous.hook.y, state.hook.y) },
+    targets: state.targets.map(target => {
+      const last = previous.targets.find(other => other.id === target.id)
+      return last ? { ...target, x: blend(last.x, target.x), y: blend(last.y, target.y) } : target
+    }),
+  }
 }

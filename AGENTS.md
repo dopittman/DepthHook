@@ -28,3 +28,5 @@ P0.2 adds a renderer selector and direct routes `/?renderer=pixi` and `/?rendere
 For P0.3 the build validates the versioned replay registry in `src/fixture.ts`. The headless CLI replays every recording at 30 and 60 fps. `npm run check` also drives the real Phaser replay control on both synthetic browser schedules. For UI work, use the `Snapshot` type from `src/domain.ts` and each recording’s `expectedEvents` as examples of the event history returned by `createRun().events()`.
 
 The P1.1 reel recording is `verge-first-reel`. Use Replay reel or hold the reel control after a latch. The browser gate compares full snapshots for every rendered frame at 30 and 60 fps, then replays live keyboard and touch-cancel input headlessly.
+
+The P1 practice gate also drives Chain-Eater through break and haul, checks Shardback armor and compares exported traces to headless playback. `npm run check` includes this gate. Set `GRAVEHOOK_TRACE_DIR` to keep its JSON downloads. For a same-Wi-Fi phone session, set `GRAVEHOOK_HOST` to the Mac's Wi-Fi IP before starting the server. The development plan records the human P1.4 gate.

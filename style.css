@@ -163,7 +163,7 @@ h3 {
 
 .gauges {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   margin: 0;
   padding: 8px 0;
@@ -263,3 +263,45 @@ h3 {
 #shaft canvas { position: absolute; inset: 0; display: block; }
 label { display: block; margin: 1rem 0; }
 select { font: inherit; margin-left: .5rem; }
+
+.rig-controls, .aim-controls {
+  display: grid;
+  gap: 8px;
+  align-items: center;
+}
+.rig-controls { grid-template-columns: minmax(0, 1fr) auto; }
+.aim-controls { grid-template-columns: auto minmax(0, 1fr) auto; }
+.aim-controls select { margin: 0; min-height: 44px; min-width: 0; }
+.toggle-mode { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.toggle-mode input { width: 20px; height: 20px; }
+.field output { display: block; min-height: 2.3em; padding: 8px 4px 0; line-height: 1.4; }
+.shaft-view { position: relative; }
+#threat {
+  position: absolute;
+  inset: auto 6px 6px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid #edba7e;
+  background: #262019;
+  color: #ffe0ae;
+  pointer-events: none;
+}
+#practice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 1px solid #69705e;
+}
+#practice legend { padding: 0 6px; }
+#practice label, #practice select { margin: 0; }
+#practice select { min-width: 0; min-height: 44px; }
+#practice p { grid-column: 1 / -1; font-size: 14px; margin: 0 0 8px; }
+[data-testid="save-trace"] { background: transparent; color: #f1be82; }
+[data-testid="save-trace"]:hover:enabled { background: #38352c; }
+
+@media (min-width: 601px) {
+  .deck { grid-template-columns: minmax(0, clamp(300px, calc(64svh - 200px), 400px)) 1fr; }
+}

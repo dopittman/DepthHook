@@ -1,17 +1,19 @@
 import type PhaserAPI from 'phaser'
+import { chainPoints, chainColor, spoolSpoke, creatureArt, contactHalo } from './chain.js'
 import type { Snapshot } from './domain.js'
 import type { ShaftAssets, ShaftRenderer } from './renderer.js'
 
 declare const Phaser: typeof PhaserAPI
 
 export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<ShaftRenderer> {
+  const motion = matchMedia('(prefers-reduced-motion: reduce)')
   const amber = 0xffbd65
   return new Promise((resolve, reject) => {
     class ShaftScene extends Phaser.Scene {
       create() {
         try {
           this.textures.addImage('shaft', assets.shaft)
-          this.textures.addImage('wisp', assets.wisp)
+          for (const [id, image] of Object.entries(assets.creatures)) this.textures.addImage(id, image)
           this.textures.addImage('hook', assets.hook)
           this.add.image(0, 0, 'shaft').setOrigin(0)
           const marks = this.add.graphics().setDepth(2)
@@ -42,14 +44,20 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
           this.events.once('shutdown', () => observer.disconnect())
           resolve({
             draw: (state: Snapshot) => {
-              marks.clear().lineStyle(2, amber)
-              marks.lineBetween(180, 30, state.hook.x, state.hook.y)
+              const halo = contactHalo(state)
+              marks.clear().lineStyle(2, chainColor(state))
+              marks.strokePoints(chainPoints(state, motion.matches))
+              const spoke = spoolSpoke(state)
+              marks.lineStyle(2, 0xeed6a1).lineBetween(180, 22, spoke.x, spoke.y)
+              marks.lineStyle(2, amber)
               hook.setPosition(state.hook.x, state.hook.y)
               state.targets.forEach((target, index) => {
-                const wisp = wisps[index] ??= this.add.image(0, 0, 'wisp').setDepth(1)
+                const art = creatureArt(target.id)
+                const wisp = wisps[index] ??= this.add.image(0, 0, art).setDepth(1)
+                if (wisp.texture.key !== art) wisp.setTexture(art)
                 wisp.setPosition(target.x, target.y).setDisplaySize(2 * target.radius, 2 * target.radius).setVisible(true)
-                if (target.id === state.contact?.targetId) {
-                  marks.strokeCircle(target.x, target.y, 1.38 * target.radius)
+                if (halo && target.id === state.contact?.targetId) {
+                  marks.lineStyle(2, halo.color).strokeCircle(target.x, target.y, halo.scale * target.radius)
                 }
               })
               for (let i = state.targets.length; i < wisps.length; i++) wisps[i].setVisible(false)

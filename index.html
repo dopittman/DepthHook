@@ -14,22 +14,50 @@
       </header>
       <section class="deck" aria-label="Extraction rig">
         <div class="field">
-          <div id="shaft" role="img" aria-label="Shaft with a surface winch and moving targets"></div>
+          <div class="shaft-view">
+            <div id="shaft" role="img" aria-label="Shaft with a surface winch and moving targets"></div>
+            <p id="threat" role="status" hidden></p>
+          </div>
+          <div class="aim-controls">
+            <label for="aim-target">Aim at</label>
+            <select disabled id="aim-target"></select>
+            <button disabled data-testid="cast" type="button">Cast</button>
+          </div>
           <dl class="gauges" aria-label="Capture readings">
             <div><dt>Distance</dt><dd id="distance">—</dd></div>
             <div><dt>Resistance</dt><dd id="resistance">—</dd></div>
             <div><dt>Tension</dt><dd id="tension">—</dd></div>
+            <div><dt>Integrity</dt><dd id="integrity">—</dd></div>
           </dl>
-          <button disabled data-testid="reel" type="button">Hold to reel</button>
+          <div class="rig-controls">
+            <button disabled data-testid="reel" type="button">Hold to reel</button>
+            <button disabled data-testid="abort" type="button">Abort</button>
+          </div>
+          <output data-testid="result" aria-live="polite">Loading shaft…</output>
         </div>
         <aside>
           <h2>Shaft survey</h2>
-          <p>Tap or click in the shaft to cast. When the hook latches, hold the reel button to pull and release to stop. With the button focused, hold Space or Enter.</p>
+          <p>Aim and release in the shaft, or select a target and cast. Hold the reel button to pull. Release to lower tension. Use Space or Enter on the button, or Esc to abort.</p>
+          <label class="toggle-mode"><input type="checkbox" data-testid="reel-toggle"> Tap to start and stop reeling</label>
+          <label class="toggle-mode"><input type="checkbox" id="rig-sounds"> Rig sounds</label>
+          <fieldset id="practice">
+            <legend>Practice rig</legend>
+            <label for="hunt">Hunt</label><select id="hunt" aria-describedby="hunt-hint"></select>
+            <p id="hunt-hint"></p>
+            <label for="hook">Hook</label><select id="hook" aria-describedby="hook-effect"></select>
+            <p id="hook-effect"></p>
+            <label for="chain">Chain</label><select id="chain" aria-describedby="chain-effect"></select>
+            <p id="chain-effect"></p>
+            <label for="winch">Winch</label><select id="winch" aria-describedby="winch-effect"></select>
+            <p id="winch-effect"></p>
+          </fieldset>
           <label>Renderer <select id="renderer"><option value="phaser">Phaser</option><option value="pixi">PixiJS</option></select></label>
+          <h3>Starter Wisp recordings</h3>
           <button disabled data-testid="replay" type="button">
             Replay cast <span aria-hidden="true">↻</span>
           </button>
           <button disabled data-testid="replay-reel" type="button">Replay reel <span aria-hidden="true">↻</span></button>
+          <button disabled data-testid="save-trace" type="button">Save cast trace</button>
           <dl>
             <div>
               <dt>Rig state</dt>
@@ -40,8 +68,6 @@
               <dd id="tick"></dd>
             </div>
           </dl>
-          <h3>Contact</h3>
-          <output data-testid="result" aria-live="polite">Loading shaft…</output>
         </aside>
       </section>
     </main>

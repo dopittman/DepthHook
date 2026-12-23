@@ -11,7 +11,7 @@ test('live hold moves only the attached Wisp and hook, release cools and resume 
   const run = createRun(42, [cast])
   const latch = run.advance(120000)
   assert.equal(latch.tick, 12)
-  assert.deepEqual(latch.capture, { distance: 25, resistance: 100, tension: 0 })
+  assert.deepEqual(latch.capture, { distance: 25, resistance: 100, tension: 0, integrity: 100 })
   assert.equal(run.isActive(), false)
   run.advance(60000)
   run.enqueue(start(13))
@@ -20,7 +20,7 @@ test('live hold moves only the attached Wisp and hook, release cools and resume 
   run.advance(tickMs / 2)
   const held = run.advance(29 * tickMs)
   assert.deepEqual(held.contact, latch.contact)
-  assert.deepEqual(held.capture, { distance: 21, resistance: 88, tension: 14 })
+  assert.deepEqual(held.capture, { distance: 21, resistance: 88, tension: 14, integrity: 100 })
   assert.equal(held.phase, 'reeling')
   assert.deepEqual(held.targets.map(t => t.id), latch.targets.map(t => t.id))
   for (const target of held.targets) {
@@ -35,7 +35,7 @@ test('live hold moves only the attached Wisp and hook, release cools and resume 
   run.enqueue(stop(43))
   const released = run.advance(5 * tickMs)
   assert.equal(released.phase, 'latched')
-  assert.deepEqual(released.capture, { distance: 21, resistance: 88, tension: 10 })
+  assert.deepEqual(released.capture, { distance: 21, resistance: 88, tension: 10, integrity: 100 })
   assert.deepEqual(released.hook, held.hook)
   run.enqueue(start(48))
   const resumed = run.advance(tickMs)
@@ -54,7 +54,7 @@ test('illegal controls and repeats emit no transitions, a same-tick tap emits bo
   ])
   const rested = run.advance(1000)
   assert.equal(rested.tick, 15)
-  assert.deepEqual(rested.capture, { distance: 25, resistance: 100, tension: 0 })
+  assert.deepEqual(rested.capture, { distance: 25, resistance: 100, tension: 0, integrity: 100 })
   assert.deepEqual(run.events(), [
     { type: 'latched', tick: 12, targetId: 'wisp-shallow' },
     { type: 'reel-started', tick: 15, targetId: 'wisp-shallow' },
@@ -67,14 +67,17 @@ test('illegal controls and repeats emit no transitions, a same-tick tap emits bo
 test('repeated taps cool by elapsed release ticks, and prolonged holds respect capture bounds', () => {
   const run = createRun(42, [cast, start(13), stop(43), start(43), stop(43)])
   const released = run.advance(43 * tickMs)
-  assert.deepEqual(released.capture, { distance: 21, resistance: 88, tension: 13.2 })
+  assert.deepEqual(released.capture, { distance: 21, resistance: 88, tension: 13.2, integrity: 100 })
   assert.equal(run.advance(1000).tick, 60)
   assert.equal(run.isActive(), false)
   run.enqueue(start(61))
   const surface = run.advance(20000)
-  assert.deepEqual(surface.capture, { distance: 0, resistance: 0, tension: 100 })
+  assert.equal(surface.capture.distance, 0)
+  assert.equal(surface.capture.resistance, 0)
+  assert.equal(surface.capture.tension, 100)
+  assert.ok(surface.capture.integrity > 0 && surface.capture.integrity < 100)
   assert.ok(Math.abs(surface.targets.find(t => t.id === surface.contact.targetId).y - 30) < 1e-9)
-  assert.equal(surface.phase, 'reeling')
+  assert.equal(surface.phase, 'hauled')
   assert.deepEqual(run.advance(1000).hook, surface.hook)
 })
 
