@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** P0 is complete. The P1 extraction toy is ready for the P1.4 human playtest. The handoff at the end records the build, replay checks and open gate. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** P0 is complete. P1.4 passed on Mac and iPhone. P2.1 implements the first bankable contract. The handoff at the end records the checks and next ticket. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision comes when someone hauls their first creature, understands why the chain nearly broke, and chooses to cast again. The second comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after both decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -215,7 +215,7 @@ The browser test starts Phaser, operates the replay button and delivers controll
 
 **Evidence.** Seed 42, cast on tick 1, latch on 12, start pulling on 15, release on 45. At rest on tick 62 the Wisp has 21 distance, 88 resistance and zero tension. The default Phaser canvas and headless runner matched for every sampled frame (62 frames at 30 fps and 124 at 60 fps), including the contact and reel event history. The P0 cast-only fixture still rests at tick 12. Reproduce with `npm run check`.
 
-### P1 extraction toy · human playtest open
+### P1 extraction toy · human playtest passed
 
 **Playable build.** Phaser is the default. Select a practice hunt and gear, then aim in the shaft or use the target selector and Cast. Hold the reel control or use tap-to-toggle. Releasing relieves tension, and Esc aborts. A fresh attempt restores chain integrity. The six practice parts are two hooks, two chains and two winches. The Wisp teaches lifting, the Gutfin telegraphs a thrash, the Shardback checks penetration and the Chain-Eater bites the taut line at two tempos. Practice grants no inventory or progression.
 
@@ -223,4 +223,14 @@ The browser test starts Phaser, operates the replay button and delivers controll
 
 **P1.2–P1.3 evidence.** Desktop keyboard and emulated touch covered hold, toggle, cancellation, manual aim, abort and recast. Chain shape and color, spool motion, contact rings, labeled warnings, gauges and optional synthesized rig sounds provide feedback. Phaser and Pixi draw the same interpolated positions from the fixed-step run. The practice tests exercise one-part changes on a common seed. The browser verifier confirmed both boss warnings and both active bite phases, Shardback deflection with iron, and latch with the piercing hook. Its uninterrupted boss hold broke at tick 258 and its cue-responsive run hauled at tick 836 with full integrity. Downloaded inputs reproduced complete browser states headlessly.
 
-**P1.4 evidence and gate.** Save cast trace exports the seed, tuning, commands, events and per-tick state locally. An automated real-time keyboard run hauled at tick 835 with 100 integrity. [Desktop clip](Playtests/p1-chain-eater.webm), [matching trace](Playtests/p1-chain-eater.trace.json.gz) and [uninterrupted hold that broke](Playtests/p1-chain-eater-break.trace.json.gz). The developer owns the outstanding phone and desktop observations: when they chose to relieve strain, what predicted the bite or explained a break, and whether they wanted another cast. Primary uses that feedback to tune and retest or advance to P2.1.
+**P1.4 evidence and gate.** Save cast trace exports the seed, tuning, commands, events and per-tick state locally. An automated real-time keyboard run hauled at tick 835 with 100 integrity. [Desktop clip](Playtests/p1-chain-eater.webm), [matching trace](Playtests/p1-chain-eater.trace.json.gz) and [uninterrupted hold that broke](Playtests/p1-chain-eater-break.trace.json.gz). **P1.4 passed.** On both Mac and iPhone, the developer found the bite warning clear, deliberately released when it appeared, resumed reeling after the bite, and wanted another cast. This satisfies the extraction-toy gate and opens P2.1.
+
+### P2.1 · One bankable contract
+
+**Playable route.** Open Contracts from the shaft, choose a rig and start the Verge survey. Haul a Drift Wisp, a Chain-Eater and a Gutfin in order. Each successful haul banks one specimen and advances the objective in a single IndexedDB transaction. A break leaves the objective available for another attempt. Retreat preserves earlier specimens. Completion and retreat both allow a free repeat with a fresh contract ID and seed.
+
+**Save behavior.** The contract freezes its rig. Reloading an unresolved attempt restores its target, rig and seed and restarts the cast. The profile tracks settings, capture transaction IDs and run history in the current browser origin. Recovery can restore a validated last-good checkpoint. A failed write leaves the previous checkpoint intact and offers retry. An outdated tab must reload before it can save.
+
+**Acceptance.** Run `npm run check`. In Chromium the contract gate interrupts and reloads a cast, fails and retries the Wisp bank, breaks on the second target, retreats, reloads and sees exactly one banked specimen. A free repeat completes all three objectives, leaving four distinct bank entries. The storage gate separately checks concurrent starts, a failed write partway through a transaction, an unknown rig definition, backup recovery and unreadable copies. The physical iPhone pass recorded above covers P1.4.
+
+**Next owner.** Gameplay owns P2.2 rewards and equipment. Extend the haul transaction with materials, XP and stable item instances so the player can inspect a drop, equip it and compare the next encounter.

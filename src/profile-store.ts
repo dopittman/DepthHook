@@ -1,0 +1,135 @@
+import { freshProfile, validateProfile, type Profile } from './contract.js';
+
+const databaseName = 'gravehook-profile';
+const slot = 'checkpoint';
+
+export class StaleProfileError extends Error {
+  constructor() {
+    super('The saved checkpoint changed. Reload it before continuing.');
+    this.name = 'StaleProfileError';
+  }
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(slot);
+    request.onerror = () => reject(request.error);
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error('Close other Gravehook tabs and try loading again.'));
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      if (blocked) { db.close(); return; }
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+  });
+}
+
+type Stored = { primary?: unknown; backup?: unknown; revision?: unknown };
+
+function readable(value: unknown): Profile | undefined {
+  try {
+    validateProfile(value);
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+function advance(revision: number) {
+  if (!Number.isSafeInteger(revision + 1)) throw new Error('Checkpoint revision limit reached.');
+  return revision + 1;
+}
+
+// Every reader that can initialize or repair the slot shares the writer lock.
+// Run the synchronous decision inside the request callback while the transaction is active.
+async function update<T>(decide: (record: Stored | undefined, store: IDBObjectStore) => T): Promise<T> {
+  const db = await openDatabase();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(slot, 'readwrite');
+      const store = tx.objectStore(slot);
+      const primary = store.get('primary');
+      const backup = store.get('backup');
+      const revision = store.get('revision');
+      // The final count distinguishes a genuinely empty slot from unreadable data.
+      const count = store.count();
+      let result: T;
+      let failure: unknown;
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error('Checkpoint write interrupted.'));
+      tx.oncomplete = () => resolve(result);
+      count.onsuccess = () => {
+        try {
+          const record = { primary: primary.result, backup: backup.result, revision: revision.result };
+          result = decide(count.result ? record : undefined, store);
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
+      };
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function writeCheckpoint(store: IDBObjectStore, primary: Profile, backup: Profile) {
+  store.put(primary, 'primary');
+  store.put(backup, 'backup');
+  store.put(primary.revision, 'revision');
+}
+
+function watermark(record: Stored): number {
+  if (typeof record.revision !== 'number' || !Number.isSafeInteger(record.revision) || record.revision < 0) {
+    throw new Error('Checkpoint revision is unreadable. The local save was preserved.');
+  }
+  return record.revision;
+}
+
+export function createProfileStore() {
+  return {
+    load(): Promise<{ profile: Profile; notice: string }> {
+      return update((record, store) => {
+        if (!record) {
+          const profile = freshProfile();
+          validateProfile(profile);
+          writeCheckpoint(store, profile, profile);
+          return { profile, notice: '' };
+        }
+        const revision = watermark(record);
+        const primary = readable(record.primary);
+        if (primary && primary.revision === revision) return { profile: primary, notice: '' };
+
+        const backup = readable(record.backup);
+        if (!backup || backup.revision > revision) {
+          throw new Error('Neither saved checkpoint can be loaded. The local save was preserved.');
+        }
+        // A repair must move beyond the discarded primary's revision. Other tabs
+        // may still hold that primary or the historical version of this backup.
+        const profile = { ...backup, revision: advance(revision) };
+        validateProfile(profile);
+        writeCheckpoint(store, profile, backup);
+        return { profile, notice: 'Restored the previous checkpoint from the last good backup. Progress after that checkpoint was lost.' };
+      });
+    },
+
+    async save(current: Profile, next: Profile): Promise<Profile> {
+      const expectedRevision = current.revision;
+      if (next.revision !== expectedRevision) throw new StaleProfileError();
+      const candidate = structuredClone(next);
+      candidate.revision = advance(expectedRevision);
+      validateProfile(candidate);
+      return update((record, store) => {
+        if (!record || watermark(record) !== expectedRevision) throw new StaleProfileError();
+        const previous = readable(record.primary);
+        if (!previous || previous.revision !== expectedRevision) throw new StaleProfileError();
+        writeCheckpoint(store, candidate, previous);
+        return candidate;
+      });
+    },
+  };
+}

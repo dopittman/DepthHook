@@ -305,3 +305,9 @@ select { font: inherit; margin-left: .5rem; }
 @media (min-width: 601px) {
   .deck { grid-template-columns: minmax(0, clamp(300px, calc(64svh - 200px), 400px)) 1fr; }
 }
+
+nav a { color: #efc88d; }
+#contract-panel { padding: 0 .65rem 1rem; }
+#contract-panel p { margin: .5rem 0; }
+#contract-retreat { margin-top: .4rem; }
+[hidden] { display: none !important; }

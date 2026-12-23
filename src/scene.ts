@@ -3,6 +3,7 @@ import { fixture, reelFixture } from './fixture.js';
 import { isTerminal, starterTuning, type EncounterTuning, type GameCommand, type Snapshot } from './domain.js';
 import { hunts, practiceParts, starterRig, practiceEncounter, type HuntId, type PracticeRig } from './practice.js';
 
+import { mountContract } from './contract-panel.js';
 import { startFrames } from './platform.js';
 import { mountRenderer, renderPose } from './renderer.js';
 import { mountRigAudio } from './rig-audio.js';
@@ -64,9 +65,12 @@ let playingRecording = false;
 let castPointer: number | null = null;
 let reelInput: number | string | null = null;
 const selector = document.querySelector<HTMLSelectElement>('#renderer')!;
-const choice = new URLSearchParams(location.search).get('renderer') === 'pixi' ? 'pixi' : 'phaser';
+const route = new URLSearchParams(location.search);
+const contractMode = route.get('mode') === 'contract';
+let contract: ReturnType<typeof mountContract> | undefined;
+const choice = route.get('renderer') === 'pixi' ? 'pixi' : 'phaser';
 selector.value = choice;
-selector.onchange = () => { location.search = '?renderer=' + selector.value; };
+selector.onchange = () => { route.set('renderer', selector.value); location.search = route.toString(); };
 const renderer = await mountRenderer(choice, shaft).catch(error => {
   result.value = 'Renderer unavailable. Try switching renderer.';
   throw error;
@@ -81,12 +85,13 @@ const outcomes: Partial<Record<Snapshot['phase'], string>> = {
 };
 
 function canCast(s: Snapshot) {
+  if (contractMode) return Boolean(contract?.canCast() && s.phase === 'ready' && !commandsInUse.length);
   return (s.phase === 'ready' && commandsInUse.length === 0) || isTerminal(s.phase);
 }
 
 function captureMessage(s: Snapshot) {
   const outcome = outcomes[s.phase];
-  if (outcome) return outcome + ' Cast again when ready.';
+  if (outcome) return contractMode ? outcome : outcome + ' Cast again when ready.';
   if (s.contact) {
     const messages = [`${s.contact.targetId} · tick ${s.contact.tick}`];
     if (s.capture?.distance === 0 && s.capture.resistance > 0) messages.push('Resistance remains');
@@ -108,10 +113,15 @@ function render(s: Snapshot) {
   integrity.textContent = s.capture?.integrity.toFixed(1) ?? '—';
   const canReel = s.phase === 'latched' || s.phase === 'reeling';
   if (!canReel) reelInput = null;
-  abort.disabled = playingRecording || canCast(s);
+  abort.disabled = playingRecording || (!canReel && s.phase !== 'casting');
   cast.disabled = !canCast(s);
   aimTarget.disabled = cast.disabled;
-  practice.disabled = cast.disabled;
+  practice.disabled = contractMode ? !contract?.canConfigure() : cast.disabled;
+  if (contractMode) {
+    const lock = !contract?.canSetPreferences() || s.phase === 'casting' || canReel;
+    toggleMode.disabled = lock;
+    document.querySelector<HTMLInputElement>('#rig-sounds')!.disabled = lock;
+  }
   const cue = s.threat;
   threat.hidden = !cue;
   const threatLabel = cue ? `${cue.stage === 'warning' ? 'Incoming' : 'Active'} · ${cue.label}${cue.bossPhase === 2 ? ' · Phase 2' : ''}` : '';
@@ -132,6 +142,7 @@ function advance(elapsedMs: number) {
     playingRecording = false;
   }
   render(state);
+  contract?.settle(state);
   return active;
 }
 
@@ -169,7 +180,7 @@ practice.addEventListener('change', () => {
 cast.addEventListener('click', () => {
   const target = initialTargets.find(target => target.id === aimTarget.value);
   if (target && canCast(state)) {
-    start(fixture.seed, [{ tick: 1, type: 'cast', aim: { x: target.x, y: target.y } }]);
+    start(contractMode ? activeSeed : fixture.seed, [{ tick: 1, type: 'cast', aim: { x: target.x, y: target.y } }]);
   }
 });
 
@@ -190,7 +201,7 @@ shaft.addEventListener('pointerup', event => {
   castPointer = null;
   const aim = aimAt(event);
   if (aim && canCast(state) && (aim.x !== 180 || aim.y !== 30)) {
-    start(fixture.seed, [{ tick: 1, type: 'cast', aim }]);
+    start(contractMode ? activeSeed : fixture.seed, [{ tick: 1, type: 'cast', aim }]);
   }
 });
 function cancel(event: PointerEvent) {
@@ -276,6 +287,22 @@ window.addEventListener('blur', cancelInputs);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) cancelInputs();
 });
+if (contractMode) {
+  hunt.disabled = true;
+  document.querySelector<HTMLElement>('#recordings')!.hidden = true;
+  contract = mountContract({
+    rig: () => ({ ...rig }),
+    prepare(species, frozenRig, seed) {
+      hunt.value = species;
+      for (const { slot, select } of slots) select.value = frozenRig[slot];
+      tuning = readPractice();
+      start(seed, []);
+    },
+    stop() { start(activeSeed, []); },
+    refresh() { render(state); },
+  });
+  await contract.load();
+}
 render(state);
 
 Object.defineProperty(window, 'gravehookCommands', { get: () => structuredClone(commandsInUse) });

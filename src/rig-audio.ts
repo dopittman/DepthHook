@@ -30,6 +30,15 @@ export function mountRigAudio(toggle: HTMLInputElement) {
     oscillator.stop(now + seconds)
   }
 
+  async function unlock() {
+    if (!toggle.checked || context?.state === 'running') return
+    context ??= new AudioContext()
+    await context.resume()
+  }
+  // Restore a saved preference on the first user gesture, when audio can start.
+  const restore = () => { void unlock().catch(() => { toggle.checked = false }) }
+  document.addEventListener('pointerup', restore)
+  document.addEventListener('keydown', restore)
   toggle.addEventListener('change', async () => {
     if (!toggle.checked) {
       stopMotor()
@@ -37,8 +46,7 @@ export function mountRigAudio(toggle: HTMLInputElement) {
       return
     }
     try {
-      context ??= new AudioContext()
-      await context.resume()
+      await unlock()
       tone(200, 320, 0.12, 0.04)
     } catch {
       toggle.checked = false

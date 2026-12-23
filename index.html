@@ -10,10 +10,18 @@
     <main>
       <header>
         <h1>Gravehook</h1>
-        <span>Extraction rig</span>
+        <nav aria-label="Game mode"><a href="./">Practice</a> · <a href="?mode=contract">Contracts</a></nav>
       </header>
       <section class="deck" aria-label="Extraction rig">
         <div class="field">
+          <section id="contract-panel" aria-label="Verge contract" hidden>
+            <h2>Verge survey</h2>
+            <p>Haul a Drift Wisp, a Chain-Eater, then a Gutfin. Each successful haul banks one specimen.</p>
+            <p id="contract-progress"></p>
+            <p id="contract-notice" role="status"></p>
+            <button id="contract-action" type="button" disabled>Loading profile…</button>
+            <button id="contract-retreat" type="button" hidden>Retreat to surface</button>
+          </section>
           <div class="shaft-view">
             <div id="shaft" role="img" aria-label="Shaft with a surface winch and moving targets"></div>
             <p id="threat" role="status" hidden></p>
@@ -52,11 +60,12 @@
             <p id="winch-effect"></p>
           </fieldset>
           <label>Renderer <select id="renderer"><option value="phaser">Phaser</option><option value="pixi">PixiJS</option></select></label>
-          <h3>Starter Wisp recordings</h3>
+          <div id="recordings"><h3>Starter Wisp recordings</h3>
           <button disabled data-testid="replay" type="button">
             Replay cast <span aria-hidden="true">↻</span>
           </button>
           <button disabled data-testid="replay-reel" type="button">Replay reel <span aria-hidden="true">↻</span></button>
+          </div>
           <button disabled data-testid="save-trace" type="button">Save cast trace</button>
           <dl>
             <div>
