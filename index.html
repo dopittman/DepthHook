@@ -21,6 +21,24 @@
             <p id="contract-notice" role="status"></p>
             <button id="contract-action" type="button" disabled>Loading profile…</button>
             <button id="contract-retreat" type="button" hidden>Retreat to surface</button>
+            <details id="gear-panel">
+              <summary>Rewards and equipment</summary>
+              <p id="gear-totals"></p>
+              <p id="gear-empty">Loading rewards…</p>
+              <div id="gear-inventory" hidden>
+                <label for="gear-item">Banked haul</label>
+                <select id="gear-item"></select>
+                <p id="gear-reward"></p>
+                <p id="gear-description"></p>
+                <h3>Equipped parts</h3>
+                <dl id="gear-equipped"></dl>
+                <h3>Next pull</h3>
+                <p id="gear-comparison"></p>
+                <p id="gear-lock"></p>
+                <button id="gear-equip" type="button" disabled>Equip part</button>
+                <button id="gear-unequip" type="button" hidden>Unequip part</button>
+              </div>
+            </details>
           </section>
           <div class="shaft-view">
             <div id="shaft" role="img" aria-label="Shaft with a surface winch and moving targets"></div>

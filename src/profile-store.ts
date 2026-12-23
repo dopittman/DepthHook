@@ -1,4 +1,4 @@
-import { freshProfile, validateProfile, type Profile } from './contract.js';
+import { decodeProfile, freshProfile, validateProfile, type Profile } from './contract.js';
 
 const databaseName = 'gravehook-profile';
 const slot = 'checkpoint';
@@ -33,8 +33,7 @@ type Stored = { primary?: unknown; backup?: unknown; revision?: unknown };
 
 function readable(value: unknown): Profile | undefined {
   try {
-    validateProfile(value);
-    return value;
+    return decodeProfile(value);
   } catch {
     return undefined;
   }
@@ -77,7 +76,7 @@ async function update<T>(decide: (record: Stored | undefined, store: IDBObjectSt
   }
 }
 
-function writeCheckpoint(store: IDBObjectStore, primary: Profile, backup: Profile) {
+function writeCheckpoint(store: IDBObjectStore, primary: Profile, backup: unknown) {
   store.put(primary, 'primary');
   store.put(backup, 'backup');
   store.put(primary.revision, 'revision');
@@ -102,7 +101,12 @@ export function createProfileStore() {
         }
         const revision = watermark(record);
         const primary = readable(record.primary);
-        if (primary && primary.revision === revision) return { profile: primary, notice: '' };
+        if (primary && primary.revision === revision) {
+          if (primary === record.primary) return { profile: primary, notice: '' };
+          const profile = { ...primary, revision: advance(revision) };
+          writeCheckpoint(store, profile, record.primary);
+          return { profile, notice: 'Profile upgraded. Earlier banked hauls now include their rewards.' };
+        }
 
         const backup = readable(record.backup);
         if (!backup || backup.revision > revision) {
@@ -112,7 +116,7 @@ export function createProfileStore() {
         // may still hold that primary or the historical version of this backup.
         const profile = { ...backup, revision: advance(revision) };
         validateProfile(profile);
-        writeCheckpoint(store, profile, backup);
+        writeCheckpoint(store, profile, record.backup);
         return { profile, notice: 'Restored the previous checkpoint from the last good backup. Progress after that checkpoint was lost.' };
       });
     },

@@ -1,4 +1,5 @@
-import { practiceParts, type HuntId, type PracticeRig } from './practice.js'
+import { rollReward, validateReward, applyItems, type Reward, type RewardInput } from './rewards.js'
+import { practiceEncounter, practiceParts, type Slot, type HuntId, type PracticeRig } from './practice.js'
 
 export const stages: readonly HuntId[] = ['wisp', 'chain-eater', 'gutfin']
 const definition = 'verge-three-targets'
@@ -21,14 +22,17 @@ export interface Contract {
   seed: number
   initialSeed: number
   rig: PracticeRig
+  equipmentLocked: boolean
   captures: Capture[]
 }
 
 export interface Profile {
-  schemaVersion: 1
+  schemaVersion: 2
   contentVersion: 1
   revision: number
   settings: { toggle: boolean, sound: boolean }
+  rewards: Reward[]
+  equipped: Partial<Record<Slot, string>>
   banked: string[]
   history: Contract[]
   contract: Contract | null
@@ -36,9 +40,9 @@ export interface Profile {
 
 export function freshProfile(): Profile {
   return {
-    schemaVersion: 1, contentVersion: 1, revision: 0,
+    schemaVersion: 2, contentVersion: 1, revision: 0,
     settings: { toggle: false, sound: false },
-    banked: [], history: [], contract: null,
+    rewards: [], equipped: {}, banked: [], history: [], contract: null,
   }
 }
 
@@ -98,8 +102,8 @@ function validateContract(value: unknown, index: number): asserts value is Contr
   requireField(complete ? previous === attempt : previous < attempt, 'Invalid last capture checkpoint')
 }
 
-export function validateProfile(value: unknown): asserts value is Profile {
-  requireField(record(value) && value.schemaVersion === 1 && value.contentVersion === 1, 'Unsupported profile or content version')
+function validateCheckpoint(value: unknown): void {
+  requireField(record(value) && value.contentVersion === 1, 'Unsupported profile or content version')
   requireField(count(value.revision), 'Invalid profile revision')
   requireField(record(value.settings) && typeof value.settings.toggle === 'boolean' && typeof value.settings.sound === 'boolean', 'Invalid settings')
   requireField(Array.isArray(value.history) && Array.isArray(value.banked), 'Missing profile ledger')
@@ -119,6 +123,80 @@ export function validateProfile(value: unknown): asserts value is Profile {
   requireField(value.banked.length === bankIndex, 'Unexpected specimen transaction')
 }
 
+function rewardSource(run: Contract, capture: Capture, first: boolean): RewardInput {
+  const attempt = attemptFields(run.id, run.initialSeed, capture.attempt)
+  return { transactionId: capture.transactionId, attemptId: attempt.attemptId, seed: attempt.seed,
+    species: capture.species, targetId: capture.targetId, first }
+}
+
+export function validateProfile(value: unknown): asserts value is Profile {
+  requireField(record(value) && value.schemaVersion === 2, 'Unsupported profile version')
+  validateCheckpoint(value)
+  requireField(Array.isArray(value.rewards) && value.rewards.length === (value.banked as string[]).length && record(value.equipped), 'Invalid reward inventory')
+  const profile = value as unknown as Profile
+  let index = 0
+  for (const run of [...profile.history, ...(profile.contract ? [profile.contract] : [])]) {
+    requireField(typeof run.equipmentLocked === 'boolean', 'Invalid equipment checkpoint')
+    for (const capture of run.captures) {
+      validateReward(profile.rewards[index], rewardSource(run, capture, index === 0))
+      index++
+    }
+  }
+  for (const [slot, id] of Object.entries(value.equipped)) {
+    requireField(profile.rewards.some(reward => reward.item.id === id && reward.item.slot === slot), 'Invalid equipped item')
+  }
+}
+
+// P2.1 saved enough capture provenance to backfill each banked haul exactly once.
+export function decodeProfile(value: unknown): Profile {
+  if (record(value) && value.schemaVersion === 1) {
+    validateCheckpoint(value)
+    const legacy = value as unknown as Profile
+    const rewards: Reward[] = []
+    const upgrade = (run: Contract): Contract => {
+      for (const capture of run.captures) rewards.push(rollReward(rewardSource(run, capture, !rewards.length)))
+      return { ...run, equipmentLocked: run.status === 'active' && run.stage === 0 }
+    }
+    const migrated: Profile = { ...legacy, schemaVersion: 2, history: legacy.history.map(upgrade),
+      contract: legacy.contract && upgrade(legacy.contract), rewards, equipped: {} }
+    validateProfile(migrated)
+    return migrated
+  }
+  validateProfile(value)
+  return value
+}
+
+export function lockEquipment(profile: Profile): Profile {
+  const run = profile.contract
+  return run?.status === 'active' && !run.equipmentLocked
+    ? { ...profile, contract: { ...run, equipmentLocked: true } } : profile
+}
+
+function allowEquipment(profile: Profile) {
+  requireField(profile.contract?.status !== 'active' || !profile.contract.equipmentLocked, 'This attempt already has a frozen rig')
+}
+
+export function equipItem(profile: Profile, id: string): Profile {
+  allowEquipment(profile)
+  const item = profile.rewards.find(reward => reward.item.id === id)?.item
+  requireField(item, 'Unknown inventory item')
+  return { ...profile, equipped: { ...profile.equipped, [item.slot]: id } }
+}
+
+export function unequipSlot(profile: Profile, slot: Slot): Profile {
+  allowEquipment(profile)
+  const equipped = { ...profile.equipped }
+  delete equipped[slot]
+  return { ...profile, equipped }
+}
+
+export function contractTuning(profile: Profile) {
+  const c = profile.contract
+  requireField(c?.status === 'active', 'No active contract')
+  return applyItems(practiceEncounter(stages[c.stage], c.rig),
+    profile.rewards.filter(r => profile.equipped[r.item.slot] === r.item.id).map(r => r.item))
+}
+
 export function startContract(profile: Profile, seed: number, rig: PracticeRig): Profile {
   if (profile.contract?.status === 'active') return profile
   validateRig(rig)
@@ -131,7 +209,7 @@ export function startContract(profile: Profile, seed: number, rig: PracticeRig):
     ...profile, history,
     contract: {
       id, definition, status: 'active', stage: 0, failures: 0, initialSeed: seed,
-      ...attemptFields(id, seed, 1), rig: { ...rig }, captures: [],
+      ...attemptFields(id, seed, 1), rig: { ...rig }, equipmentLocked: true, captures: [],
     },
   }
 }
@@ -142,7 +220,7 @@ export function finishAttempt(profile: Profile, attemptId: string, outcome: 'hau
   const attempt = run.stage + run.failures + 1
   const next = attemptFields(run.id, run.initialSeed, attempt + 1)
   if (outcome === 'failed') {
-    return { ...profile, contract: { ...run, failures: run.failures + 1, ...next } }
+    return { ...profile, contract: { ...run, failures: run.failures + 1, equipmentLocked: false, ...next } }
   }
   requireField(outcome === 'hauled', 'Invalid attempt outcome')
   const species = stages[run.stage]
@@ -150,10 +228,11 @@ export function finishAttempt(profile: Profile, attemptId: string, outcome: 'hau
   requireField(validTarget(target, species), 'Target does not match the objective')
   const capture = { species, targetId: target, attempt, transactionId: transactionId(run.id, run.stage) }
   const stage = run.stage + 1
-  const contract: Contract = { ...run, stage, captures: [...run.captures, capture] }
+  const contract: Contract = { ...run, stage, equipmentLocked: false, captures: [...run.captures, capture] }
   if (stage === stages.length) contract.status = 'completed'
   else Object.assign(contract, next)
-  return { ...profile, contract, banked: [...profile.banked, capture.transactionId] }
+  const reward = rollReward(rewardSource(run, capture, profile.banked.length === 0))
+  return { ...profile, contract, rewards: [...profile.rewards, reward], banked: [...profile.banked, capture.transactionId] }
 }
 
 export function retreat(profile: Profile): Profile {

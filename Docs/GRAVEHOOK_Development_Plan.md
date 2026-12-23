@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** P0 is complete. P1.4 passed on Mac and iPhone. P2.1 implements the first bankable contract. The handoff at the end records the checks and next ticket. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** P0 is complete. P1.4 passed on Mac and iPhone. P2.2 passed the haul reward, equipment and reload checks. The handoff at the end records the checks and next ticket. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision comes when someone hauls their first creature, understands why the chain nearly broke, and chooses to cast again. The second comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after both decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -234,3 +234,13 @@ The browser test starts Phaser, operates the replay button and delivers controll
 **Acceptance.** Run `npm run check`. In Chromium the contract gate interrupts and reloads a cast, fails and retries the Wisp bank, breaks on the second target, retreats, reloads and sees exactly one banked specimen. A free repeat completes all three objectives, leaving four distinct bank entries. The storage gate separately checks concurrent starts, a failed write partway through a transaction, an unknown rig definition, backup recovery and unreadable copies. The physical iPhone pass recorded above covers P1.4.
 
 **Next owner.** Gameplay owns P2.2 rewards and equipment. Extend the haul transaction with materials, XP and stable item instances so the player can inspect a drop, equip it and compare the next encounter.
+
+### P2.2 · Haul rewards and equipment
+
+Each banked haul now grants a specimen, species-specific material, XP and an item with a saved instance ID, source and rolled stats. The first haul guarantees a Quickspool winch with +2 reel speed. Later drops use weighted bases and slot-compatible affixes. Each Chain-Eater also pays one boss token and can drop the unique Bite-brake chain.
+
+Open **Rewards and equipment** after surfacing to inspect the haul, compare stats and equip or swap an item. **Prepare next cast** freezes that loadout for the attempt, including after reload. Existing P2.1 saves receive one reward for each previously banked haul during migration. The original checkpoint is kept as the migration backup.
+
+**Acceptance passed.** The Chromium contract check forked a saved checkpoint and played the same Chain-Eater with identical commands. In the first second of holding reel, the starter rig pulled 3.2 units and the Quickspool rig pulled 4.8, with identical tension and resistance. An interrupted bank write granted nothing until retry. Reloading after equip preserved the full profile, including the item ID, payout and equipment choice. Desktop keyboard and portrait Chromium touch checks covered the equipment controls. Physical iPhone feedback on this upgrade remains open.
+
+**Next owner.** UI owns P2.3, connecting the workshop, contract preview, breach, reward inspector and next contract into a continuous player journey.

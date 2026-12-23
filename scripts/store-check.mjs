@@ -100,6 +100,18 @@ try {
   }
   assert.deepEqual(await first.evaluate(() => store.load()), { profile: recovered.profile, notice: '' });
 
+  const legacy = structuredClone(recovered.profile);
+  legacy.schemaVersion = 1;
+  delete legacy.rewards;
+  delete legacy.equipped;
+  delete legacy.contract.equipmentLocked;
+  await first.evaluate(legacy => readOrReplace('primary', legacy), legacy);
+  const migrated = await second.evaluate(() => store.load());
+  assert.match(migrated.notice, /upgraded/i);
+  assert.deepEqual(migrated.profile, { ...recovered.profile, revision: legacy.revision + 1 });
+  assert.deepEqual(await first.evaluate(() => readOrReplace('backup')), legacy);
+  assert.deepEqual(await first.evaluate(() => store.load()), { profile: migrated.profile, notice: '' });
+
   await second.evaluate(async () => {
     await readOrReplace('primary', { damaged: 'primary' });
     await readOrReplace('backup', { damaged: 'backup' });

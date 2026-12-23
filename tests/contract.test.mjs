@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { freshProfile, startContract, finishAttempt, retreat, validateProfile, stages } from '../dist/contract.js'
+import { contractTuning, decodeProfile, equipItem, freshProfile, startContract, finishAttempt,
+  lockEquipment, retreat, unequipSlot, validateProfile, stages } from '../dist/contract.js'
 import { starterRig } from '../dist/practice.js'
 
 function settle(profile, outcome = 'hauled') {
@@ -76,4 +77,47 @@ test('restored profiles reject incompatible definitions and impossible checkpoin
   }
   assert.throws(() => finishAttempt(first, first.contract.attemptId, 'hauled', 'gutfin-shallow'))
   assert.equal(first.banked.length, 0)
+})
+
+test('swapping earned winches replaces the equipped effect and preserves both inventory instances', () => {
+  // Seed 26 gives the second shallow haul a winch with +3 reel speed.
+  const start = startContract(freshProfile(), 26, { ...starterRig, winch: 'geared-winch' })
+  const profile = settle(settle(start))
+  const rewards = structuredClone(profile.rewards)
+  const [first, second] = rewards.map(reward => reward.item.id)
+  const base = contractTuning(profile)
+  const worn = equipItem(profile, first)
+  assert.equal(contractTuning(worn).reelSpeed, base.reelSpeed + 2)
+  const swapped = equipItem(worn, second)
+  assert.deepEqual(swapped.equipped, { winch: second })
+  assert.equal(contractTuning(swapped).reelSpeed, base.reelSpeed + 3)
+  assert.deepEqual(swapped.rewards, rewards)
+
+  const locked = lockEquipment(swapped)
+  const restored = decodeProfile(JSON.parse(JSON.stringify(locked)))
+  assert.deepEqual(contractTuning(restored), contractTuning(swapped))
+  assert.throws(() => equipItem(restored, first), /frozen rig/)
+  assert.throws(() => unequipSlot(restored, 'winch'), /frozen rig/)
+  const retry = settle(restored, 'failed')
+  assert.deepEqual(retry.rewards, rewards)
+  const empty = unequipSlot(retry, 'winch')
+  assert.deepEqual(empty.equipped, {})
+  assert.deepEqual(contractTuning(empty), base)
+  assert.deepEqual(empty.rewards, rewards)
+  assert.deepEqual(equipItem(empty, first).equipped, { winch: first })
+})
+
+test('duplicate settlement leaves a single reward and equipped references must match an owned slot', () => {
+  const active = startContract(freshProfile(), 42, starterRig)
+  const banked = settle(active)
+  const reloaded = decodeProfile(JSON.parse(JSON.stringify(banked)))
+  const replayed = finishAttempt(reloaded, active.contract.attemptId, 'hauled', 'wisp-shallow')
+  assert.equal(replayed, reloaded)
+  assert.deepEqual(replayed.rewards, banked.rewards)
+  assert.equal(replayed.rewards.length, 1)
+  const id = banked.rewards[0].item.id
+  assert.throws(() => equipItem(banked, 'missing'), /Unknown inventory item/)
+  for (const equipped of [{ winch: 'missing' }, { chain: id }, { hook: id, winch: id }]) {
+    assert.throws(() => decodeProfile({ ...banked, equipped }), /Invalid equipped item/)
+  }
 })

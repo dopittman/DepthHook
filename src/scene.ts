@@ -118,6 +118,7 @@ function render(s: Snapshot) {
   aimTarget.disabled = cast.disabled;
   practice.disabled = contractMode ? !contract?.canConfigure() : cast.disabled;
   if (contractMode) {
+    contract?.syncControls();
     const lock = !contract?.canSetPreferences() || s.phase === 'casting' || canReel;
     toggleMode.disabled = lock;
     document.querySelector<HTMLInputElement>('#rig-sounds')!.disabled = lock;
@@ -173,7 +174,7 @@ replay.addEventListener('click', () => playRecording(fixture));
 replayReel.addEventListener('click', () => playRecording(reelFixture));
 saveTrace.addEventListener('click', () => downloadTrace(activeSeed, commandsInUse, activeEncounter, state.tick));
 practice.addEventListener('change', () => {
-  if (!canCast(state)) return;
+  if (practice.disabled) return;
   tuning = readPractice();
   start(fixture.seed, []);
 });
@@ -292,10 +293,12 @@ if (contractMode) {
   document.querySelector<HTMLElement>('#recordings')!.hidden = true;
   contract = mountContract({
     rig: () => ({ ...rig }),
-    prepare(species, frozenRig, seed) {
+    atSurface: () => (state.phase === 'ready' && !commandsInUse.length) || isTerminal(state.phase),
+    prepare(species, frozenRig, seed, encounter) {
       hunt.value = species;
       for (const { slot, select } of slots) select.value = frozenRig[slot];
-      tuning = readPractice();
+      readPractice();
+      tuning = encounter;
       start(seed, []);
     },
     stop() { start(activeSeed, []); },
