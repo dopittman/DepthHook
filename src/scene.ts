@@ -2,10 +2,8 @@ import { createRun } from './run.js';
 import { fixture } from './fixture.js';
 import type { CastCommand, Snapshot } from './domain.js';
 
-const shaft = document.querySelector<SVGSVGElement>('#shaft')!;
-const targets = document.querySelector<SVGGElement>('#targets')!;
-const hook = document.querySelector<SVGPathElement>('#hook')!;
-const chain = document.querySelector<SVGLineElement>('#chain')!;
+import { mountRenderer } from './renderer.js';
+const shaft = document.querySelector<HTMLElement>('#shaft')!;
 const phase = document.querySelector<HTMLElement>('#phase')!;
 const tick = document.querySelector<HTMLElement>('#tick')!;
 const result = document.querySelector<HTMLOutputElement>('output')!;
@@ -14,29 +12,17 @@ let run = createRun(fixture.seed, []);
 let state = run.snapshot();
 let frame = 0;
 let previous = 0;
-const markers = new Map<string, SVGGElement>();
-
-function marker(id: string) {
-  const group = document.createElementNS(shaft.namespaceURI!, 'g') as SVGGElement;
-  // Static geometry is scaled to each target's collision radius.
-  group.dataset.targetId = id;
-  const drawing = document.querySelector<SVGGElement>('#wisp')!.cloneNode(true) as SVGGElement;
-  drawing.removeAttribute('id');
-  group.append(drawing);
-  markers.set(id, group);
-  targets.append(group);
-  return group;
-}
-
+let commandsInUse: readonly CastCommand[] = [];
+const selector = document.querySelector<HTMLSelectElement>('#renderer')!;
+const choice = new URLSearchParams(location.search).get('renderer') === 'phaser' ? 'phaser' : 'pixi';
+selector.value = choice;
+selector.onchange = () => { location.search = '?renderer=' + selector.value; };
+const renderer = await mountRenderer(choice, shaft).catch(error => {
+  result.value = 'Renderer unavailable. Try switching renderer.';
+  throw error;
+});
 function render(s: Snapshot) {
-  for (const target of s.targets) {
-    const sprite = markers.get(target.id) ?? marker(target.id);
-    sprite.classList.toggle('latched', s.contact?.targetId === target.id);
-    sprite.setAttribute('transform', `translate(${target.x} ${target.y}) scale(${target.radius})`);
-  }
-  chain.setAttribute('x2', String(s.hook.x));
-  chain.setAttribute('y2', String(s.hook.y));
-  hook.setAttribute('transform', `translate(${s.hook.x} ${s.hook.y})`);
+  renderer.draw(s);
   tick.textContent = String(s.tick);
   phase.textContent = s.phase;
   const message = s.contact ? `${s.contact.targetId} · tick ${s.contact.tick}`
@@ -52,6 +38,7 @@ function advance(now: number) {
 }
 
 function start(commands: readonly CastCommand[]) {
+  commandsInUse = commands;
   cancelAnimationFrame(frame);
   run = createRun(fixture.seed, commands);
   state = run.snapshot();
@@ -65,9 +52,9 @@ replay.addEventListener('click', () => start(fixture.commands));
 let pointer: number | null = null;
 
 function aimAt(event: PointerEvent) {
-  const matrix = shaft.getScreenCTM();
-  if (!matrix) return null;
-  const {x, y} = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  const bounds = shaft.getBoundingClientRect();
+  const x = (event.clientX - bounds.left) * 360 / bounds.width;
+  const y = (event.clientY - bounds.top) * 560 / bounds.height;
   return x >= 0 && x <= 360 && y >= 0 && y <= 560 ? {x, y} : null;
 }
 
@@ -88,3 +75,6 @@ function cancel(event: PointerEvent) {
 shaft.addEventListener('pointercancel', cancel);
 shaft.addEventListener('lostpointercapture', cancel);
 render(state);
+
+Object.defineProperty(window, 'gravehookCommands', { get: () => structuredClone(commandsInUse) });
+replay.disabled = false;

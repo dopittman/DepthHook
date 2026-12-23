@@ -22,3 +22,5 @@ Use the repository root containing package.json and Docs/GRAVEHOOK_Development_P
 - `npm run check` builds, tests, compares 30/60 fps replays and drives the Replay cast button in desktop and portrait Chromium viewports. It needs loopback access and a local Playwright Chromium installation.
 
 The first contact checkpoint is fixture verge-first-cast v1, seed 42, cast on tick 1 toward (180, 500). Both scene and replay must latch wisp-shallow at tick 12 and return identical terminal snapshots. src/domain.ts owns contact selection. src/run.ts consumes elapsed time at 30 simulation ticks/second. src/scene.ts reads snapshots and emits world-space commands. The development plan records the milestone, outstanding checks and next owner.
+
+P0.2 adds a renderer selector and direct routes `/?renderer=pixi` and `/?renderer=phaser`. PixiJS is the provisional default. The full check covers both engines, input cancellation, manual casts, rendered contact and resize. After building, run `node scripts/measure.mjs` for the desktop load comparison. The P0.2 handoff in the development plan tracks the physical phone gate.

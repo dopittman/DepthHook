@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="560" viewBox="0 0 360 560"><defs>
+              <linearGradient id="deep" x2="0" y2="1">
+                <stop stop-color="#324742"/>
+                <stop offset=".55" stop-color="#182c2c"/>
+                <stop offset="1" stop-color="#111f23"/>
+              </linearGradient>
+              <pattern id="grid" width="36" height="40" patternUnits="userSpaceOnUse">
+                <path d="M36 0H0V40" fill="none" stroke="#aec5a6" stroke-opacity=".08"/>
+              </pattern>
+              <pattern id="ticks" width="10" height="20" patternUnits="userSpaceOnUse">
+                <path d="M0 1H7" stroke="#acb4a2"/>
+              </pattern>
+            </defs>
+            <rect width="360" height="560" fill="url(#deep)"/>
+            <rect width="360" height="560" fill="url(#grid)"/>
+            <g fill="#273330" stroke="#566154" stroke-width="1">
+              <path d="M0 0H60L47 37 52 68 32 102 42 143 26 188 39 218 18 270 34 312 20 365 38 399 21 435 32 492 17 560H0Z"/>
+              <path d="M360 0H304L325 47 314 86 336 121 318 175 338 224 323 263 340 314 320 357 333 399 314 454 334 506 321 560H360Z"/>
+            </g>
+            <rect x="4" width="9" height="560" fill="url(#ticks)"/>
+            <g stroke="#a2a08d" fill="#393c32" stroke-width="3">
+              <path d="M35 17H326V24H35Z"/>
+              <path d="M159 31L169 8H191L201 31Z"/>
+              <circle cx="180" cy="22" r="11" fill="#333c36"/>
+              <circle cx="180" cy="22" r="5" fill="#c29b69"/>
+            </g>
+            </svg>

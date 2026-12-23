@@ -1,5 +1,7 @@
 import { copyFile } from 'node:fs/promises';
 
-for (const asset of ['index.html', 'style.css']) {
+for (const asset of ['index.html', 'style.css', 'shaft.svg', 'wisp.svg', 'hook.svg']) {
   await copyFile(asset, `dist/${asset}`);
 }
+await copyFile('node_modules/pixi.js/dist/pixi.min.js', 'dist/pixi-vendor.js');
+await copyFile('node_modules/phaser/dist/phaser.min.js', 'dist/phaser-vendor.js');

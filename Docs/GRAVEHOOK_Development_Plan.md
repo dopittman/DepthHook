@@ -176,3 +176,18 @@ Treat counts below as coverage targets. An item only counts when obtainable, ins
 | Domain boundaries | Tests cover a miss at maximum range, contact between tick endpoints, ties resolved by stable target ID, frozen terminal state and snapshot isolation. |
 
 **Next session.** Reproduce this checkpoint with `npm run check`. Gameplay owns the deterministic contact fixture, UI owns the shaft and pointer adapter, and the primary owns the runner and build. The SVG scene is provisional. For P0.2 the next decision is the renderer/input choice after a same-scene comparison and a physical portrait-phone check. The developer supplies the phone and reports touch, resize and cancellation behavior. Only desktop macOS and a portrait browser viewport have been exercised. P1.1 adds reeling, resistance and recovery after the foundation checks.
+
+### P0.2 renderer comparison
+
+**Working choice:** PixiJS 8.24.0 with WebGL for the next shaft iteration. Phaser 3.90.0 remains selectable for verification. Both use the same shaft, Wisp and hook images, world-space commands, fixed-step runner and simulation. Switching the selector starts a fresh scene and loads only that engine. Pixi can render the retained sprites on demand directly. Phaser additionally requires a scene boot, camera sizing, sleeping its loop and explicitly driving its render lifecycle. These are integration observations for this shaft.
+
+| Renderer | Median navigation to ready | Loaded HTTP body bytes | Vendor bytes, gzip level 9 |
+|---|---:|---:|---:|
+| PixiJS 8.24.0 | 94.6 ms | 938,033 | 258,450 |
+| Phaser 3.90.0 | 116.7 ms | 1,215,480 | 316,203 |
+
+**Method.** Run `npm run build && node scripts/measure.mjs`. Five fresh browser contexts per engine, alternating order, one Chromium 161.0.8219.4 process, macOS arm64, 1280×800, uncompressed loopback HTTP. Timing ends when the snapshot and enabled replay control are available. These small-scene startup samples support the provisional choice alongside bundle size and integration effort.
+
+**Parity.** Run `npm run check`. Each engine replays verge-first-cast v1 and matches the complete 30/60 fps headless terminal state (seed 42, wisp-shallow, tick 12). The verifier exercised mouse and emulated touch at 1280×800 and 390×844, including a miss, manual hit, outside release, touch cancellation and resize. Composited screenshots check amber pixels on the rope and the selected Wisp’s ring before and after resize.
+
+**Open device gate.** A physical iPhone 15 Pro Max was paired, but Safari WebDriver could not start an iOS session. Developer owns the physical portrait confirmation. On the same Wi-Fi, bind the built scene to the Mac's Wi-Fi IP using `GRAVEHOOK_HOST=<wifi-ip> npm start`, open the printed address on the phone, and try replay, tap aim, cancellation and rotation in both engines. Record readouts and input/layout issues here. Primary then confirms the renderer decision and resumes the foundation handoff.
