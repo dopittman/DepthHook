@@ -7,7 +7,7 @@ export function replay(fps, recording = fixture) {
   const run = createRun(recording.seed, recording.commands);
   for (let frame = 0; frame < fps * 5; frame++) {
     const state = run.advance(1000 / fps);
-    if (state.phase === 'latched' || state.phase === 'missed') {
+    if (!run.isActive()) {
       assert.deepEqual(run.events(), recording.expectedEvents);
       return state;
     }

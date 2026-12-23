@@ -15,14 +15,21 @@
       <section class="deck" aria-label="Extraction rig">
         <div class="field">
           <div id="shaft" role="img" aria-label="Shaft with a surface winch and moving targets"></div>
+          <dl class="gauges" aria-label="Capture readings">
+            <div><dt>Distance</dt><dd id="distance">—</dd></div>
+            <div><dt>Resistance</dt><dd id="resistance">—</dd></div>
+            <div><dt>Tension</dt><dd id="tension">—</dd></div>
+          </dl>
+          <button disabled data-testid="reel" type="button">Hold to reel</button>
         </div>
         <aside>
           <h2>Shaft survey</h2>
-          <p>Tap or click inside the shaft to cast. Replay the recorded cast to repeat its path.</p>
+          <p>Tap or click in the shaft to cast. When the hook latches, hold the reel button to pull and release to stop. With the button focused, hold Space or Enter.</p>
           <label>Renderer <select id="renderer"><option value="phaser">Phaser</option><option value="pixi">PixiJS</option></select></label>
           <button disabled data-testid="replay" type="button">
             Replay cast <span aria-hidden="true">↻</span>
           </button>
+          <button disabled data-testid="replay-reel" type="button">Replay reel <span aria-hidden="true">↻</span></button>
           <dl>
             <div>
               <dt>Rig state</dt>
@@ -34,7 +41,7 @@
             </div>
           </dl>
           <h3>Contact</h3>
-          <output data-testid="result" aria-live="polite">Awaiting cast</output>
+          <output data-testid="result" aria-live="polite">Loading shaft…</output>
         </aside>
       </section>
     </main>

@@ -208,3 +208,9 @@ The browser test starts Phaser, operates the replay button and delivers controll
 **UI handoff.** [Snapshot](../src/domain.ts) is the frame read model for the hook, targets, phase and contact. The [application runner](../src/run.ts) returns the ordered event history for the current run. A latch emits one `{ type: 'latched', targetId: 'wisp-shallow', tick: 12 }` event even if the terminal state is drawn again. The [versioned recordings](../src/fixture.ts) provide hit and miss event fixtures. The [browser frame clock](../src/platform.ts) supplies elapsed time to the scene, and both renderers draw from the same snapshot.
 
 **Resume.** From the repository root, run `npm run check` for the build, content validation, unit tests, headless replays and browser gate. Use `npm start` for the scene or `npm run replay` for the recorded inputs, events and final states. Gameplay owns P1.1 next, beginning with the latch-to-reel transition against this baseline.
+
+### P1.1 latch-to-reel checkpoint
+
+**Playable path.** Cast toward the upper Wisp or choose Replay cast. Once latched, hold the reel control with a pointer, Space or Enter. Release to cool tension while retaining distance and resistance progress. Replay reel runs the same interaction from a tick-stamped recording.
+
+**Evidence.** Seed 42, cast on tick 1, latch on 12, start pulling on 15, release on 45. At rest on tick 62 the Wisp has 21 distance, 88 resistance and zero tension. The default Phaser canvas and headless runner matched for every sampled frame (62 frames at 30 fps and 124 at 60 fps), including the contact and reel event history. The P0 cast-only fixture still rests at tick 12. Reproduce with `npm run check`.

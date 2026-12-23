@@ -1,11 +1,11 @@
-import type { CastCommand } from './domain.js'
+import type { GameCommand } from './domain.js'
 import { createRun, type RunEvent } from './run.js'
 
 export type ReplayFixture = {
   id: string
   contentVersion: number
   seed: number
-  commands: CastCommand[]
+  commands: GameCommand[]
   expectedEvents: RunEvent[]
 }
 
@@ -19,7 +19,24 @@ export const fixture: ReplayFixture = {
   expectedEvents: [{ type: 'latched', ...expectedContact }],
 }
 
+export const reelFixture: ReplayFixture = {
+  id: 'verge-first-reel',
+  contentVersion: 1,
+  seed: fixture.seed,
+  commands: [
+    ...fixture.commands,
+    { tick: 15, type: 'reel-start' },
+    { tick: 45, type: 'reel-stop' },
+  ],
+  expectedEvents: [
+    { type: 'latched', ...expectedContact },
+    { type: 'reel-started', tick: 15, targetId: expectedContact.targetId },
+    { type: 'reel-stopped', tick: 45, targetId: expectedContact.targetId },
+  ],
+}
+
 export const fixtures: ReplayFixture[] = [
+  reelFixture,
   fixture,
   {
     id: 'verge-range-miss',
@@ -53,15 +70,17 @@ export function validateFixtures(entries: readonly ReplayFixture[]): void {
     } catch (cause) {
       throw new Error(`Invalid replay input for ${entry.id}`, { cause })
     }
-    if (!Array.isArray(entry.expectedEvents) || entry.expectedEvents.length !== 1) {
-      throw new Error(`Expected one terminal event for ${entry.id}`)
+    if (!Array.isArray(entry.expectedEvents) || !entry.expectedEvents.length) {
+      throw new Error(`Missing expected events for ${entry.id}`)
     }
-    const [event] = entry.expectedEvents
-    if (!event || !Number.isSafeInteger(event.tick) || event.tick < 1 ||
-        (event.type !== 'latched' && event.type !== 'missed') ||
-        (event.type === 'latched' && !hasId(event.targetId)) ||
-        (event.type === 'missed' && 'targetId' in event)) {
-      throw new Error(`Invalid terminal event for ${entry.id}`)
+    let lastTick = 0
+    for (const event of entry.expectedEvents) {
+      if (!event || !Number.isSafeInteger(event.tick) || event.tick < 1 || event.tick < lastTick ||
+          !['latched', 'missed', 'reel-started', 'reel-stopped'].includes(event.type) ||
+          (event.type === 'missed' ? 'targetId' in event : !hasId(event.targetId))) {
+        throw new Error(`Invalid expected event for ${entry.id}`)
+      }
+      lastTick = event.tick
     }
   }
 }

@@ -1,45 +1,65 @@
-import { createSimulation, type CastCommand } from './domain.js'
+import { createSimulation, ticksPerSecond, type GameCommand, type SimulationEvent, type Snapshot } from './domain.js'
 
-export type RunEvent =
-  | { type: 'latched', tick: number, targetId: string }
-  | { type: 'missed', tick: number }
+export { ticksPerSecond }
+export type RunEvent = SimulationEvent
 
-export const ticksPerSecond = 30
-
-/** Consume wall time in fixed-size steps. The simulation owns all contact decisions. */
-export function createRun(seed: number, commands: readonly CastCommand[]) {
+/** Consume wall time in fixed-size steps. The simulation owns all capture decisions. */
+export function createRun(seed: number, commands: readonly GameCommand[]) {
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) {
     throw new RangeError('Replay seed must be an unsigned 32-bit integer')
   }
-  const byTick = new Map<number, CastCommand[]>()
-  for (const command of commands) {
-    const { tick, type, aim } = command
-    if (type !== 'cast' || !Number.isSafeInteger(tick) || tick < 1 ||
-        !Number.isFinite(aim.x) || aim.x < 0 || aim.x > 360 ||
-        !Number.isFinite(aim.y) || aim.y < 0 || aim.y > 560) {
-      throw new RangeError('Invalid tick-stamped world cast')
-    }
-    const batch = byTick.get(tick) ?? []
-    batch.push({ tick, type, aim: { ...aim } })
-    byTick.set(tick, batch)
-  }
-
-  const simulation = createSimulation(seed)
+  const byTick = new Map<number, GameCommand[]>()
   const events: RunEvent[] = []
+  const simulation = createSimulation(seed, event => events.push(event))
+  let tick = 0
   let accumulated = 0
+
+  function enqueue(command: GameCommand) {
+    if (!command || !Number.isSafeInteger(command.tick) || command.tick <= tick) {
+      throw new RangeError('Command tick must be a future positive integer')
+    }
+    let copy: GameCommand
+    if (command.type === 'cast') {
+      const { aim } = command
+      if (!aim || !Number.isFinite(aim.x) || aim.x < 0 || aim.x > 360 ||
+          !Number.isFinite(aim.y) || aim.y < 0 || aim.y > 560) {
+        throw new RangeError('Invalid tick-stamped world cast')
+      }
+      copy = { tick: command.tick, type: 'cast', aim: { ...aim } }
+    } else if (command.type === 'reel-start' || command.type === 'reel-stop') {
+      copy = { tick: command.tick, type: command.type }
+    } else {
+      throw new RangeError('Unknown command type')
+    }
+    const batch = byTick.get(command.tick) ?? []
+    batch.push(copy)
+    byTick.set(command.tick, batch)
+  }
+  for (const command of commands) enqueue(command)
+
+  function active(state: Snapshot) {
+    if (state.phase === 'missed') return false
+    return state.phase !== 'latched' || byTick.size > 0 || (state.capture?.tension ?? 0) > 0
+  }
   function advance(elapsedMs: number) {
     if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
       throw new RangeError('Frame duration must be finite and nonnegative')
     }
     accumulated += elapsedMs * ticksPerSecond
     let state = simulation.snapshot()
-    while (accumulated >= 1000 && (state.phase === 'ready' || state.phase === 'casting')) {
-      state = simulation.step(byTick.get(state.tick + 1) ?? [])
-      if (state.contact) events.push({ type: 'latched', ...state.contact })
-      else if (state.phase === 'missed') events.push({ type: 'missed', tick: state.tick })
+    while (accumulated >= 1000 && active(state)) {
+      const next = tick + 1
+      state = simulation.step(byTick.get(next) ?? [], byTick.size > 0)
+      byTick.delete(next)
+      tick = state.tick
       accumulated -= 1000
     }
+    if (!active(state)) accumulated = 0
     return state
   }
-  return { snapshot: simulation.snapshot, advance, events: () => events.map(event => ({ ...event })) }
+  return {
+    snapshot: simulation.snapshot, advance, enqueue,
+    isActive: () => active(simulation.snapshot()),
+    events: () => events.map(event => ({ ...event })),
+  }
 }

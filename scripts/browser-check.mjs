@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { expectedContact, fixture } from '../dist/fixture.js';
+import { expectedContact, fixture, reelFixture } from '../dist/fixture.js';
 import { createRun } from '../dist/run.js';
 import { replay } from './replay.mjs';
 import { serve } from './serve.mjs';
@@ -37,56 +37,54 @@ async function checkSchedules(browser, baseURL) {
   const page = await browser.newPage({ viewport: desktop });
   try {
     await page.goto(baseURL);
-    const button = page.getByTestId('replay');
     await page.waitForFunction(() => window.gravehookSnapshot?.phase === 'ready');
     assert.equal(await page.locator('#renderer').inputValue(), 'phaser');
-    assert.ok(await button.isEnabled());
-    for (const fps of [30, 60]) {
-      const frames = await button.evaluate((button, fps) => {
-        // Phaser has finished booting. Control the clock only while the scene plays this cast.
-        const request = window.requestAnimationFrame;
-        const cancel = window.cancelAnimationFrame;
-        const pending = new Map();
-        let nextId = 0;
-        let now = 0;
-        const frames = [];
-        try {
-          window.requestAnimationFrame = callback => {
-            pending.set(++nextId, callback);
-            return nextId;
-          };
-          window.cancelAnimationFrame = id => pending.delete(id);
-          Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
-          button.click();
-          for (let frame = 1; pending.size && frame <= fps * 5; frame++) {
-            // Round up to the next microsecond so whole ticks land on their boundary.
-            now = Math.ceil(frame * 1_000_000 / fps) / 1000;
-            const callbacks = [...pending.values()];
-            pending.clear();
-            for (const callback of callbacks) callback(now);
-            const { tick, phase } = window.gravehookSnapshot;
-            frames.push({ tick, phase });
+    for (const [recording, control] of [[fixture, 'replay'], [reelFixture, 'replay-reel']]) {
+      const button = page.getByTestId(control);
+      assert.ok(await button.isEnabled());
+      for (const fps of [30, 60]) {
+        const frames = await button.evaluate((button, fps) => {
+          // Phaser has finished booting. Control the clock only while the scene plays this cast.
+          const request = window.requestAnimationFrame;
+          const cancel = window.cancelAnimationFrame;
+          const pending = new Map();
+          let nextId = 0;
+          let now = 0;
+          const frames = [];
+          try {
+            window.requestAnimationFrame = callback => {
+              pending.set(++nextId, callback);
+              return nextId;
+            };
+            window.cancelAnimationFrame = id => pending.delete(id);
+            Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
+            button.click();
+            for (let frame = 1; pending.size && frame <= fps * 5; frame++) {
+              // Round up to the next microsecond so whole ticks land on their boundary.
+              now = Math.ceil(frame * 1_000_000 / fps) / 1000;
+              const callbacks = [...pending.values()];
+              pending.clear();
+              for (const callback of callbacks) callback(now);
+              frames.push(window.gravehookSnapshot);
+            }
+          } finally {
+            window.requestAnimationFrame = request;
+            window.cancelAnimationFrame = cancel;
+            delete performance.now;
           }
-        } finally {
-          window.requestAnimationFrame = request;
-          window.cancelAnimationFrame = cancel;
-          delete performance.now;
-        }
-        return frames;
-      }, fps);
-      const state = replay(fps);
-      const framesPerTick = fps / 30;
-      assert.equal(frames.length, state.tick * framesPerTick, 'Frame count at ' + fps + ' fps');
-      frames.forEach(({ tick, phase }, index) => {
-        assert.equal(tick, Math.floor((index + 1) / framesPerTick));
-        assert.equal(phase, tick === 0 ? 'ready' : tick === state.tick ? state.phase : 'casting');
-      });
-      assert.deepEqual(await page.evaluate(() => window.gravehookSnapshot), state);
-      assert.deepEqual(await page.evaluate(() => window.gravehookCommands), fixture.commands);
-      assert.deepEqual(await page.evaluate(() => window.gravehookEvents), fixture.expectedEvents);
-      await checkResult(page, state);
-      await checkMarks(page, page.locator('#shaft canvas'), state);
-      console.log(`Phaser replay at ${fps} fps: ${frames.length} frames, ${state.contact.targetId} at tick ${state.tick}.`);
+          return frames;
+        }, fps);
+        const state = replay(fps, recording);
+        const reference = createRun(recording.seed, recording.commands);
+        assert.equal(frames.length, state.tick * fps / 30);
+        for (const snapshot of frames) assert.deepEqual(snapshot, reference.advance(1000 / fps));
+        assert.deepEqual(await page.evaluate(() => window.gravehookSnapshot), state);
+        assert.deepEqual(await page.evaluate(() => window.gravehookCommands), recording.commands);
+        assert.deepEqual(await page.evaluate(() => window.gravehookEvents), recording.expectedEvents);
+        await checkResult(page, state);
+        await checkMarks(page, page.locator('#shaft canvas'), state);
+        console.log(`Phaser ${recording.id} at ${fps} fps: ${frames.length} frames, ${state.contact.targetId}, final tick ${state.tick}.`);
+      }
     }
   } finally {
     await page.close();
@@ -154,6 +152,41 @@ async function checkCancelled(page, canvas, touch) {
   assert.equal(await page.evaluate(() => window.gravehookSnapshot.phase), 'ready');
 }
 
+async function checkLiveReel(page, touch) {
+  const reel = page.getByTestId('reel');
+  await reel.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => window.gravehookSnapshot);
+  if (touch) {
+    const box = await reel.boundingBox();
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+      });
+      await page.waitForFunction(() => window.gravehookSnapshot.phase === 'reeling');
+      await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    } finally {
+      await session.detach();
+    }
+  } else {
+    await reel.focus();
+    await page.keyboard.down('Space');
+    await page.waitForFunction(() => window.gravehookSnapshot.phase === 'reeling');
+    await page.keyboard.up('Space');
+  }
+  await page.waitForFunction(() => {
+    const s = window.gravehookSnapshot;
+    return s.phase === 'latched' && s.capture.tension === 0;
+  });
+  const { state, commands } = await page.evaluate(() => ({
+    state: window.gravehookSnapshot, commands: window.gravehookCommands,
+  }));
+  assert.deepEqual(commands.map(c => c.type), ['cast', 'reel-start', 'reel-stop']);
+  assert.deepEqual(state, createRun(fixture.seed, commands).advance(5000));
+  assert.deepEqual(state.contact, before.contact);
+  assert.ok(state.capture.distance < before.capture.distance);
+}
+
 async function exercise(browser, baseURL, renderer, touch) {
   const viewport = touch ? portrait : desktop;
   const page = await browser.newPage({ viewport, hasTouch: touch, deviceScaleFactor: touch ? 2 : 1 });
@@ -183,6 +216,7 @@ async function exercise(browser, baseURL, renderer, touch) {
     await checkMarks(page, canvas, expected);
     await checkManual(page, canvas, touch, { x: 180, y: 500 }, 'latched');
     assert.deepEqual(await page.evaluate(() => window.gravehookSnapshot.contact), expectedContact);
+    if (renderer === 'phaser') await checkLiveReel(page, touch);
     assert.deepEqual(errors, []);
     console.log(renderer, viewport, touch ? 'touch' : 'mouse', 'replay, hit/miss, cancel or outside release, and resize passed.');
   } finally {

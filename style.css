@@ -101,8 +101,31 @@ button span {
   font-size: 20px;
 }
 
-button:hover {
+button:hover:enabled {
   background: #edba7e;
+}
+
+button:disabled {
+  cursor: default;
+  color: #bec0b0;
+  background: #343a31;
+  border-color: #656d5d;
+}
+
+[data-testid="reel"] {
+  text-align: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+[data-testid="reel"][aria-pressed="true"] {
+  background: #ffe0ae;
+}
+
+aside button + button {
+  margin-top: 8px;
 }
 
 button:focus-visible {
@@ -138,6 +161,31 @@ h3 {
   margin: 20px 0 8px;
 }
 
+.gauges {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 8px 0;
+}
+
+.gauges div {
+  display: block;
+  border: 0;
+  padding: 0;
+  text-align: center;
+}
+
+.gauges dt {
+  font-size: 10px;
+  letter-spacing: .04em;
+}
+
+.gauges dd {
+  margin: 3px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width:600px) {
   main {
     width: min(100% - 24px, 410px);
@@ -156,7 +204,7 @@ h3 {
   }
 
   .field {
-    width: min(100%, 56svh);
+    width: min(100%, 53svh);
     align-self: center;
   }
 

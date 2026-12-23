@@ -6,15 +6,15 @@ import { createRun } from '../dist/run.js'
 test('each authored event matches playback at 30 and 60 fps', () => {
   validateFixtures(fixtures)
   for (const entry of fixtures) {
-    const [expected] = entry.expectedEvents
     const states = [30, 60].map(fps => {
       const run = createRun(entry.seed, entry.commands)
-      for (let frame = 0; frame < expected.tick * (fps / 30); frame++) run.advance(1000 / fps)
+      for (let frame = 0; run.isActive() && frame < fps * 5; frame++) run.advance(1000 / fps)
+      assert.equal(run.isActive(), false, entry.id)
+      assert.deepEqual(run.events(), entry.expectedEvents)
       const state = run.snapshot()
-      assert.equal(state.phase, expected.type, entry.id)
-      assert.equal(state.tick, expected.tick, entry.id)
-      const contact = expected.type === 'latched' ? { tick: expected.tick, targetId: expected.targetId } : null
-      assert.deepEqual(state.contact, contact, entry.id)
+      const latch = entry.expectedEvents.find(event => event.type === 'latched')
+      assert.equal(state.phase, latch ? 'latched' : 'missed')
+      assert.deepEqual(state.contact, latch ? { tick: latch.tick, targetId: latch.targetId } : null)
       return state
     })
     assert.deepEqual(states[0], states[1], entry.id)
