@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
 import { contractTuning, decodeProfile, equipItem, freshProfile, startContract, finishAttempt,
-  lockEquipment, retreat, unequipSlot, validateProfile, stages } from '../dist/contract.js'
+  beginSurvey, endSurvey, lockSurveyEquipment, settleSurvey, lockEquipment, retreat, unequipSlot, validateProfile, stages } from '../dist/contract.js'
 import { starterRig } from '../dist/practice.js'
 
 function settle(profile, outcome = 'hauled') {
@@ -148,4 +149,106 @@ test('saved contracts from before modifiers keep their base load and recorded pa
   assert.deepEqual(decodeProfile(structuredClone(old)), old)
   assert.equal(contractTuning(old).tensionLoad, 19)
   assert.equal(settle(old).rewards.at(-1).xp, 40)
+})
+
+test('tagged P2.4 inventory, receipts and gear survive migration and the first shared-map bank', async () => {
+  for (const [file, expectedXP, expectedTokens] of [['p24-before', 10, 0], ['p24-after', 78, 1]]) {
+    const raw = JSON.parse(await readFile(new URL('../Docs/Fixtures/' + file + '.json', import.meta.url), 'utf8'))
+    const profile = decodeProfile(structuredClone(raw))
+    assert.equal(profile.schemaVersion, 3)
+    assert.equal(profile.contract, null)
+    assert.equal(profile.survey, null)
+    assert.deepEqual(profile.settings, raw.settings)
+    assert.deepEqual(profile.rewards, raw.rewards)
+    assert.deepEqual(profile.equipped, raw.equipped)
+    assert.deepEqual(profile.workshopRig, raw.workshopRig ?? raw.contract.rig)
+    assert.deepEqual(profile.banked, raw.banked)
+    assert.equal(profile.rewards.reduce((sum, reward) => sum + reward.xp, 0), expectedXP)
+    assert.equal(profile.rewards.reduce((sum, reward) => sum + reward.bossTokens, 0), expectedTokens)
+    const status = raw.contract.status === 'active' ? 'retreated' : raw.contract.status
+    assert.deepEqual(profile.history, [...raw.history, { ...raw.contract, status }])
+    assert.equal(finishAttempt(profile, raw.contract.attemptId, 'hauled'), profile)
+    const active = beginSurvey(profile, 42)
+    const next = settleSurvey(active, active.survey.attemptId, 'hauled', 'chain-eater', 74.125)
+    assert.equal(settleSurvey(next, active.survey.attemptId, 'hauled', 'chain-eater', 74.125), next)
+    validateProfile(next)
+    assert.equal(next.rewards.at(-1).xp, 40)
+    assert.equal(next.rewards.at(-1).item.provenance.first, false)
+    assert.deepEqual(next.rewards.slice(0, -1), raw.rewards)
+  }
+})
+
+test('P2.1 reward backfill precedes closure of a partial cast contract', async () => {
+  const legacy = JSON.parse(await readFile(new URL('../Docs/Fixtures/p24-before.json', import.meta.url), 'utf8'))
+  const expected = decodeProfile(legacy)
+  const v1 = { ...legacy, schemaVersion: 1 }
+  delete v1.rewards
+  delete v1.equipped
+  delete v1.contract.equipmentLocked
+  assert.deepEqual(decodeProfile(v1), expected)
+})
+
+test('shared survey banks any order once, including side catches, and preserves its bank after failure', () => {
+  let profile = beginSurvey(freshProfile(), 21, starterRig, 'heavy-current')
+  assert.equal(beginSurvey(profile, 321), profile)
+  for (const [i, target] of ['gutfin', 'shardback', 'chain-eater', 'wisp'].entries()) {
+    const before = profile
+    const attempt = profile.survey.attemptId
+    if (i > 0) {
+      profile = lockSurveyEquipment(equipItem(profile, profile.rewards[0].item.id))
+      assert.throws(() => unequipSlot(profile, 'winch'), /frozen rig/)
+    }
+    profile = settleSurvey(profile, attempt, 'hauled', target, 99 - i * 0.1)
+    assert.equal(settleSurvey(profile, attempt, 'hauled', target, 99 - i * 0.1), profile)
+    assert.equal(settleSurvey(profile, profile.survey.attemptId, 'hauled', target, 99 - i * 0.1), profile)
+    assert.equal(profile.rewards.at(-1).item.provenance.xpBonus, 5)
+    assert.equal(profile.rewards.length, before.rewards.length + 1)
+    assert.deepEqual(decodeProfile(structuredClone(profile)), profile)
+    if (i === 1) {
+      const prior = profile
+      const failureId = profile.survey.attemptId
+      profile = settleSurvey(lockSurveyEquipment(profile), failureId, 'failed', 'chain-eater', 0)
+      assert.equal(settleSurvey(profile, failureId, 'failed'), profile)
+      assert.deepEqual(profile.banked, prior.banked)
+      assert.deepEqual(profile.rewards, prior.rewards)
+      assert.deepEqual(profile.survey.captures, prior.survey.captures)
+      assert.equal(profile.survey.integrity, prior.survey.integrity)
+      assert.equal(profile.survey.failures, 1)
+      validateProfile(profile)
+    }
+  }
+  assert.equal(profile.survey.status, 'completed')
+  assert.equal(endSurvey(profile), profile)
+  const repeat = beginSurvey(profile, 21)
+  assert.equal(repeat.surveyHistory.length, 1)
+  assert.notEqual(repeat.survey.id, profile.survey.id)
+  assert.notEqual(repeat.survey.seed, profile.survey.seed)
+  assert.equal(repeat.survey.integrity, 100)
+  const retreat = endSurvey(repeat)
+  assert.equal(retreat.survey.status, 'retreated')
+  assert.deepEqual(retreat.rewards, profile.rewards)
+  validateProfile(retreat)
+})
+
+test('survey load rejects inconsistent origins, objectives, receipts, wear and rewards', () => {
+  const active = beginSurvey(freshProfile(), 42)
+  const once = settleSurvey(active, active.survey.attemptId, 'hauled', 'shardback', 67.4)
+  assert.throws(() => settleSurvey(active, active.survey.attemptId, 'hauled', 'not-a-creature', 100))
+  assert.throws(() => settleSurvey(once, once.survey.attemptId, 'hauled', 'gutfin', 90))
+  for (const change of [
+    p => { p.survey.origin.x++ },
+    p => { p.survey.targets[0] = 'shardback' },
+    p => { p.survey.captures[0].targetId = 'gutfin' },
+    p => { p.survey.captures.push(p.survey.captures[0]) },
+    p => { p.survey.status = 'completed' },
+    p => { p.survey.captures[0].attempt = 2 },
+    p => { p.survey.integrity++ },
+    p => { p.survey.captures[0].integrity = NaN },
+    p => { p.rewards[0].item.provenance.seed++ },
+    p => { p.banked[0] += '-extra' },
+  ]) {
+    const corrupted = structuredClone(once)
+    change(corrupted)
+    assert.throws(() => decodeProfile(corrupted))
+  }
 })

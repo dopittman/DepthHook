@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P0 is complete. P1.4 passed on Mac and iPhone for the cast-and-reel toy. P2.4 is tagged. S1 and S2 pass in the domain; the S3 Phaser dive is playable. **Current gate:** S4 steering feel and the S3 physical-device scrolling check. The handoff at the end records the checks. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P2.4 is tagged. The developer accepted the revised steering feel and S5 connects the Verge to saved survey rewards. **Next milestone:** S6, the first mooring and Bell ride. Device-specific S4 observations and physical scrolling measurements are still open. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision came when the developer hauled a creature, understood why the chain nearly broke, and chose to cast again. P1.4 records it. The second comes at the end of phase S, when someone steers down, drags a catch home along the way they came, and chooses to dive again by a different route. The third comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after all three decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -389,3 +389,18 @@ The hook accelerates and changes direction under thrust and drag. The winch brak
 New traces use movement version 2. The seven original version 1 recordings remain playable with their original movement. Corresponding version 2 recordings cover both forks, contact, release, escape and haul. In the new seed-42 Wisp recording, the hook latches on tick 42 and hauls on tick 192. Continue S4 with this build to judge the revised steering on Mac and iPhone.
 
 **Verification.** All 57 unit tests passed. Desktop keyboard and portrait Chromium touch each hauled a Wisp and replayed the downloaded trace at 30 and 60 fps. The cast, workshop, storage and equipment gates passed on the upgraded build. The LAN build loaded both engines from local assets and recovered after an interrupted Rapier download. Physical iPhone feel on this revision is still open.
+
+
+### S5 · Survey contracts in the Verge
+
+The developer played the Rapier revision, reported “that feels better” and asked to continue. Combined with the earlier report that the route home was clear and the other fork invited another dive, this accepts the steering direction. The feedback did not identify a device or include a frame trace.
+
+Open `/` or the existing workshop bookmark for the shared-map survey. The rewardless dive is at `/?mode=practice`. The survey asks for a Wisp, Gutfin and Chain-Eater in any order. A Shardback can be banked as an optional haul. Each bank records the remaining chain integrity and pays one receipt. The next excursion starts at the winch with the same seed and banked creatures removed. Losing a catch restores that last checkpoint. A new survey starts with a fresh seed and full integrity.
+
+Both tagged P2.4 profiles migrated in Chromium IndexedDB. The before save kept its Quickspool, 10 XP and filament. The after save kept its equipped winch, four items, 78 XP, two filaments, three teeth, two scales and one boss token. The store also recovered from the original backup. The ordered cast workshop remains reproducible at the P2.4 tag.
+
+Desktop keyboard and portrait touch checks interrupted a moving hook and a latched Wisp, then reloaded each at the winch. A forced failure during the bank left the old checkpoint intact. Retry paid the haul once. Equipping the first Quickspool changed haul speed from 98 to 124 world units per second on the next outing. In a ten-tick Wisp pull through a snag, the starter rig retrieved 26.13 units and the Quickspool retrieved 29.43. Tests also exercise a late-survey checkpoint with Gutfin and Chain-Eater already banked, the final Wisp haul, and starting a new survey.
+
+All 63 unit tests, 14 versioned dive recordings, the combined Chromium gate and the historical cast renderer checks passed.
+
+**Next owner.** The primary coordinates gameplay and UI on S6. Place the first reachable mooring, persist its discovery and allow a later dive to start from the Bell there. The next verification must cover banking at that mooring and exploring past it.

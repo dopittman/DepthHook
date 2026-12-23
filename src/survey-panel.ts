@@ -1,0 +1,284 @@
+import { beginSurvey, contractModifiers, endSurvey, equipItem, lockSurveyEquipment, settleSurvey,
+  stages, unequipSlot, type ContractModifier, type Profile } from './contract.js'
+import { surveyRigTuning } from './dive-rig.js'
+import type { DiveSnapshot } from './dive.js'
+import { hunts, practiceParts, starterRig, type PracticeRig } from './practice.js'
+import { createProfileStore, StaleProfileError } from './profile-store.js'
+import { describeItem, type Reward } from './rewards.js'
+
+type View = 'workshop' | 'preview' | 'dive' | 'breach' | 'inspector' | 'failure'
+
+interface Station {
+  selectedRig(): PracticeRig
+  restoreRig(rig: PracticeRig): void
+  launch(profile: Profile): void
+  stop(): void
+}
+
+const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const button = (id: string) => get<HTMLButtonElement>(id)
+
+function totals(rewards: readonly Reward[]) {
+  let xp = 0, tokens = 0
+  const materials = new Map<string, number>()
+  for (const reward of rewards) {
+    xp += reward.xp
+    tokens += reward.bossTokens
+    materials.set(reward.material, (materials.get(reward.material) ?? 0) + reward.materialCount)
+  }
+  return [xp + ' XP', ...Array.from(materials, ([name, count]) => count + ' × ' + name),
+    tokens + ' boss token' + (tokens === 1 ? '' : 's')].join(' · ')
+}
+
+export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
+  const panel = get('survey-panel'), title = get('survey-title'), progress = get('survey-progress')
+  const notice = get('survey-notice'), preview = get('survey-preview'), breach = get('survey-breach')
+  const action = button('survey-action'), skip = button('survey-continue'), workshop = button('survey-workshop')
+  const retreat = button('survey-retreat'), equip = button('survey-equip')
+  const storage = get<HTMLDetailsElement>('survey-storage'), loadout = get('dive-loadout')
+  const parts = get<HTMLFieldSetElement>('dive-parts'), toggle = get<HTMLInputElement>('dive-toggle')
+  const modifier = get<HTMLSelectElement>('survey-modifier'), itemSelect = get<HTMLSelectElement>('survey-item')
+  const trace = button('dive-trace'), traceParent = trace.parentElement!
+  const store = createProfileStore()
+  let profile: Profile | undefined
+  let view: View = 'workshop'
+  let busy = true
+  let retry: (() => Promise<void>) | undefined
+  let selection = ''
+
+  panel.querySelector('.survey-bench')!.append(loadout)
+  button('dive-fit').hidden = get('dive-fit-hint').hidden = true
+  modifier.replaceChildren(...Object.entries(contractModifiers).map(([id, entry]) => new Option(entry.label, id)))
+
+  function refreshInventory() {
+    if (!profile) return
+    const rewards = profile.rewards
+    get('survey-totals').textContent = totals(rewards)
+    get('survey-empty').hidden = rewards.length > 0
+    get('survey-inventory').hidden = rewards.length === 0
+    if (!rewards.length) return
+    const selected = rewards.find(reward => reward.item.id === selection) ?? rewards[rewards.length - 1]
+    const item = selected.item
+    itemSelect.replaceChildren(...rewards.map(({ item }, i) => new Option('Haul ' + (i + 1) + ' · ' + item.name, item.id)).reverse())
+    itemSelect.value = selection = item.id
+    const wearing = profile.equipped[item.slot] === item.id
+    const equippedIds = profile.equipped
+    const equipped = rewards.map(r => r.item).filter(part => equippedIds[part.slot] === part.id)
+    const after = equipped.filter(part => part.slot !== item.slot)
+    if (!wearing) after.push(item)
+    const survey = profile.survey?.status === 'active' ? profile.survey : undefined
+    const rig = survey?.rig ?? station.selectedRig()
+    const condition = survey?.modifier ?? 'standard'
+    const beforeTuning = surveyRigTuning(rig, equipped, condition), afterTuning = surveyRigTuning(rig, after, condition)
+    const stats = { reelSpeed: 'Haul speed', reliefRate: 'Relief/s', penetration: 'Penetration', reach: 'Reach',
+      safeTension: 'Safe tension', hookPower: 'Hook power', bossReliefBonus: 'Chain-Eater relief/s' } as const
+    const changes = (Object.keys(stats) as (keyof typeof stats)[]).flatMap(stat => {
+      const before = beforeTuning[stat], next = afterTuning[stat]
+      return next !== before ? [stats[stat] + ' ' + before + ' → ' + next] : []
+    })
+    const current = equipped.find(part => part.slot === item.slot)?.name ??
+      practiceParts[item.slot].find(part => part.id === rig[item.slot])!.label
+    get('survey-description').textContent = item.rarity + ' ' + item.slot + ' · ' + describeItem(item)
+    get('survey-comparison').textContent = ['Fitted ' + item.slot + ' · ' + current,
+      (wearing ? 'If removed · ' : 'If equipped · ') + (changes.join(' · ') || 'Same rig stats')].join('. ')
+    equip.textContent = (wearing ? 'Unequip ' : 'Equip ') + item.name
+  }
+
+  function refresh() {
+    const survey = profile?.survey
+    const active = survey?.status === 'active'
+    const blocked = busy || Boolean(retry)
+    const rewards = profile?.rewards ?? []
+    const completed = survey?.targets.filter(id => survey.captures.some(capture => capture.species === id)) ?? []
+    panel.dataset.view = view
+    title.textContent = { workshop: 'Surface workshop', preview: 'Verge survey', dive: 'Verge survey',
+      breach: 'Surface breach', inspector: 'Haul inspector', failure: 'Back at the winch' }[view]
+    progress.textContent = !profile ? '' : [(active || view === 'breach') && survey
+      ? completed.length + ' / ' + survey.targets.length + ' objectives' : '',
+      view !== 'dive' ? rewards.length + ' banked' : '',
+      active && view === 'dive' && survey.modifier !== 'standard' ? contractModifiers[survey.modifier].label : ''].filter(Boolean).join(' · ')
+    get('survey-orders').hidden = view !== 'dive'
+    if (active && view === 'dive') {
+      get('survey-remaining').textContent = survey.targets.filter(id => !completed.includes(id)).map(id => hunts[id].label).join(' · ')
+    }
+    preview.hidden = view !== 'preview'
+    if (!preview.hidden) {
+      const targets = active ? survey.targets : stages
+      get('survey-targets').replaceChildren(...targets.map(id => {
+        const li = document.createElement('li'), image = new Image()
+        image.src = './' + id + '.svg'
+        image.alt = ''
+        li.append(image, hunts[id].label + (active && completed.includes(id) ? ' · Banked' : ''))
+        return li
+      }))
+      if (active) modifier.value = survey.modifier
+      get('survey-condition').textContent = contractModifiers[modifier.value as ContractModifier].description
+    }
+    modifier.disabled = blocked || active
+    breach.hidden = view !== 'breach'
+    if (!breach.hidden && rewards.length) {
+      const reward = rewards[rewards.length - 1]
+      const species = reward.item.provenance.species
+      get<HTMLImageElement>('survey-specimen').src = './' + species + '.svg'
+      get('survey-catch').textContent = hunts[species].label + ' banked'
+      get('survey-payout').textContent = [reward.item.name, '+' + reward.xp + ' XP',
+        reward.materialCount + ' × ' + reward.material, reward.bossTokens ? '+1 boss token' : ''].filter(Boolean).join(' · ')
+    }
+    storage.hidden = !profile || view !== 'workshop' && view !== 'inspector'
+    loadout.hidden = !profile || active || view !== 'preview' && view !== 'workshop'
+    parts.disabled = blocked || loadout.hidden
+    toggle.disabled = blocked
+    itemSelect.disabled = equip.disabled = blocked || Boolean(active && survey.equipmentLocked)
+    if (!storage.hidden) refreshInventory()
+
+    const labels = { workshop: active ? 'Review survey' : 'Preview survey',
+      preview: active ? 'Resume dive' : 'Start survey', dive: '', failure: 'Try again',
+      breach: 'Inspect reward', inspector: active ? 'Continue survey' : 'Preview next survey' }
+    action.textContent = retry ? 'Retry' : busy ? profile ? 'Saving…' : 'Loading profile…' : labels[view]
+    action.hidden = view === 'dive' && !retry
+    action.disabled = busy
+    skip.textContent = active ? 'Continue survey' : 'Preview next survey'
+    skip.hidden = view !== 'breach'
+    workshop.hidden = view === 'workshop' || view === 'dive'
+    retreat.hidden = !active
+    skip.disabled = workshop.disabled = retreat.disabled = blocked
+    get('dive-station').hidden = view !== 'dive'
+    get('dive-station').inert = Boolean(retry)
+    const resultView = view === 'breach' || view === 'inspector' || view === 'failure'
+    const traceHost = resultView ? panel.querySelector('.survey-actions')! : traceParent
+    if (trace.parentElement !== traceHost) traceHost.append(trace)
+  }
+
+  function enter(next: View, message = '') {
+    view = next
+    get<HTMLDetailsElement>('survey-orders').open = false
+    notice.textContent = message
+    if (next === 'inspector') storage.open = true
+    refresh()
+    if (next !== 'dive') title.focus()
+  }
+
+  function launch() {
+    enter('dive')
+    station.launch(profile!)
+  }
+
+  async function load() {
+    busy = true
+    retry = undefined
+    profile = undefined
+    selection = ''
+    station.stop()
+    enter('workshop', 'Opening the local checkpoint…')
+    try {
+      const loaded = await store.load()
+      profile = loaded.profile
+      const survey = profile.survey
+      toggle.checked = profile.settings.toggle
+      modifier.value = 'standard'
+      station.restoreRig(profile.workshopRig ?? survey?.rig ?? starterRig)
+      if (survey?.status === 'active' && survey.equipmentLocked) launch()
+      else {
+        const status = survey?.status === 'active' ? 'Checkpoint restored. Resume from the winch with your banked hauls.' :
+          survey?.status === 'completed' ? 'Survey complete. Your hauls are in storage.' :
+          survey?.status === 'retreated' ? 'Survey closed. Your banked hauls are in storage.' : 'Choose a base rig and preview the Verge survey.'
+        notice.textContent = [loaded.notice, status].filter(Boolean).join(' ')
+      }
+    } catch (error) {
+      notice.textContent = 'Profile unavailable. ' + String(error)
+      retry = load
+    } finally {
+      busy = false
+      refresh()
+      if (retry) action.focus()
+    }
+  }
+
+  async function save(next: Profile, saved: () => void) {
+    if (!profile || busy) return
+    busy = true
+    retry = undefined
+    refresh()
+    try {
+      profile = await store.save(profile, next)
+    } catch (error) {
+      if (error instanceof StaleProfileError) {
+        station.stop()
+        notice.textContent = 'Another tab updated this profile. Retry to load its checkpoint.'
+        retry = load
+      } else {
+        notice.textContent = 'Save failed. Retry to commit this checkpoint. ' + String(error)
+        retry = () => save(next, saved)
+      }
+      return
+    } finally {
+      busy = false
+      refresh()
+      if (retry) action.focus()
+    }
+    saved()
+  }
+
+  function continueDive() {
+    if (profile?.survey?.status !== 'active') {
+      modifier.value = 'standard'
+      enter('preview')
+    } else if (profile.survey.equipmentLocked) launch()
+    else void save(lockSurveyEquipment(profile), launch)
+  }
+
+  action.onclick = () => {
+    if (retry) { void retry(); return }
+    if (busy || !profile) return
+    if (view === 'workshop') { enter('preview'); return }
+    if (view === 'breach') { enter('inspector'); return }
+    if (view === 'preview' && profile.survey?.status !== 'active') {
+      void save(beginSurvey(profile, seedForNewSurvey(), station.selectedRig(), modifier.value as ContractModifier), launch)
+    } else continueDive()
+  }
+
+  skip.onclick = continueDive
+  workshop.onclick = () => enter('workshop')
+  retreat.onclick = () => {
+    if (!profile || busy || retry) return
+    station.stop()
+    void save(endSurvey(profile), () => enter('workshop', 'Retreated. Your banked hauls are safe.'))
+  }
+  modifier.onchange = refresh
+  parts.addEventListener('change', () => {
+    if (!profile || busy || retry) return
+    void save({ ...profile, workshopRig: station.selectedRig() }, refresh)
+  })
+  toggle.addEventListener('change', () => {
+    if (!profile || busy || retry) return
+    void save({ ...profile, settings: { ...profile.settings, toggle: toggle.checked } }, refresh)
+  })
+  itemSelect.onchange = () => { selection = itemSelect.value; refreshInventory() }
+  equip.onclick = () => {
+    if (!profile || busy || retry) return
+    const item = profile.rewards.find(reward => reward.item.id === selection)?.item
+    if (!item) return
+    const remove = profile.equipped[item.slot] === item.id
+    void save(remove ? unequipSlot(profile, item.slot) : equipItem(profile, item.id), () => {
+      notice.textContent = item.name + (remove ? ' unequipped.' : ' equipped for the next dive.')
+      refresh()
+    })
+  }
+
+  return {
+    load,
+    live: () => view === 'dive' && !busy && !retry,
+    settle(state: DiveSnapshot, reason: string) {
+      if (!profile || !profile.survey || view !== 'dive' || busy || retry) return
+      const hauled = state.phase === 'hauled'
+      const next = settleSurvey(profile, profile.survey.attemptId, hauled ? 'hauled' : 'failed',
+        state.contact?.targetId, state.integrity)
+      notice.textContent = hauled ? 'Banking haul…' : 'Saving checkpoint…'
+      void save(next, () => {
+        selection = ''
+        if (hauled) enter('breach', next.survey?.status === 'completed' ? 'Survey complete. All objectives are banked.' : 'Haul saved at the winch.')
+        else enter('failure', reason + ' Your banked hauls and last saved chain integrity are safe.')
+      })
+    },
+  }
+}

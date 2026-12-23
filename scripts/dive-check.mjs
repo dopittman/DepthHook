@@ -17,7 +17,7 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.clock.install();
-    await page.goto('http://127.0.0.1:' + server.address().port + '/?seed=42');
+    await page.goto('http://127.0.0.1:' + server.address().port + '/?mode=practice&seed=42');
     await page.waitForFunction(() => window.gravehookDive?.snapshot().phase === 'steering');
     await page.clock.pauseAt(await page.evaluate(() => new Date(Date.now() + 1000).toISOString()));
     const state = () => page.evaluate(() => window.gravehookDive.snapshot());

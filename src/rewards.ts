@@ -44,7 +44,7 @@ const affixes = {
 type AffixId = keyof typeof affixes
 interface Roll { id: AffixId, stat: Stat, value: number }
 const affixIds = Object.keys(affixes) as AffixId[]
-const bossRelief = 12
+export const bossRelief = 12
 
 export interface Reward {
   transactionId: string

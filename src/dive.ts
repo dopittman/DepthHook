@@ -19,12 +19,13 @@ export type DiveSnapshot = {
   threat: Threat | null,
 }
 
-const baseRig = {
+export const baseDiveRig = {
   reach: 1500, reelSpeed: 98, hookPower: 16, tensionLoad: 13, reliefRate: 46,
-  safeTension: 78, wearCoefficient: 0.65, penetration: 1, escapeSpeed: 0,
+  safeTension: 78, wearCoefficient: 0.65, penetration: 1, escapeSpeed: 0, bossReliefBonus: 0,
 }
+export interface DiveCheckpoint { capturedIds: readonly string[], integrity: number }
 export type DivePhysicsVersion = 1 | 2
-export type DiveTuning = Partial<typeof baseRig>
+export type DiveTuning = Partial<typeof baseDiveRig>
 const traits = {
   wisp: { mass: 1, resistance: 80, armor: 1 },
   gutfin: { mass: 1.5, resistance: 95, armor: 1 },
@@ -86,20 +87,31 @@ function validateCommand(command: DiveCommand, tick: number): DiveCommand {
   throw new RangeError('Invalid dive command or control axis')
 }
 
-export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [], tuning: DiveTuning = {}, physicsVersion: DivePhysicsVersion = 2) {
+export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [], tuning: DiveTuning = {}, physicsVersion: DivePhysicsVersion = 2, checkpoint?: DiveCheckpoint) {
   if (physicsVersion !== 1 && physicsVersion !== 2) throw new RangeError('Invalid dive physics version')
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid dive seed')
   if (!tuning || typeof tuning !== 'object' || Array.isArray(tuning)) throw new RangeError('Invalid dive tuning')
   for (const [key, value] of Object.entries(tuning)) {
-    if (!Object.hasOwn(baseRig, key) || !Number.isFinite(value) || value < 0 ||
+    if (!Object.hasOwn(baseDiveRig, key) || !Number.isFinite(value) || value < 0 ||
         (key === 'reach' && value === 0) || (key === 'safeTension' && value > 100)) throw new RangeError('Invalid dive tuning: ' + key)
   }
-  const rig = { ...baseRig, ...tuning }
-  let tick = 0, accumulated = 0, integrity = 100
+  const rig = { ...baseDiveRig, ...tuning }
+  if (checkpoint !== undefined && (!checkpoint || !Array.isArray(checkpoint.capturedIds) ||
+      !Number.isFinite(checkpoint.integrity) || checkpoint.integrity <= 0 || checkpoint.integrity > 100 ||
+      new Set(checkpoint.capturedIds).size !== checkpoint.capturedIds.length ||
+      checkpoint.capturedIds.some(id => !verge.creatures.some(target => target.id === id)))) {
+    throw new RangeError('Invalid dive checkpoint')
+  }
+  const captured = new Set(checkpoint?.capturedIds)
+  let tick = 0, accumulated = 0, integrity = checkpoint?.integrity ?? 100
+  function remainingTargets() {
+    const all = targetsAt(seed, tick, physicsVersion)
+    return captured.size ? all.filter(target => !captured.has(target.id)) : all
+  }
   let phase: DivePhase = 'steering', terminal = false
   let route: ChainRoute = { points: [{ ...verge.origin }], length: 0 }
   let steer = { x: 0, y: 0 }, velocity = { x: 0, y: 0 }, swingInput = 0
-  let targets = targetsAt(seed, tick, physicsVersion), catchIndex = -1
+  let targets = remainingTargets(), catchIndex = -1
   let contact: DiveSnapshot['contact'] = null, capture: DiveSnapshot['capture'] = null, threat: Threat | null = null
   let nextAttack = 0, bossPhase: 1 | 2 = 1
   let latchOffset = { x: 0, y: 0 }, latchLength = 0
@@ -217,7 +229,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       capture.tension = Math.min(100, capture.tension + load * dt)
       if (surge && body.species === 'chain-eater') integrity = Math.max(0, integrity - 0.6)
     } else {
-      capture.tension = Math.max(0, capture.tension - rig.reliefRate * dt)
+      capture.tension = Math.max(0, capture.tension - (rig.reliefRate + (body.species === 'chain-eater' ? rig.bossReliefBonus : 0)) * dt)
       const drift = rig.escapeSpeed + (surge && body.species === 'gutfin' ? 6 : 0)
       if (drift > 0) {
         const dir = outward(), end = moveHook(hook(), { x: dir.x * drift * dt, y: dir.y * drift * dt })
@@ -247,7 +259,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       if (cmd.type === 'swing' && phase === 'reeling') swingInput = cmd.x
     }
     const before = targets
-    targets = targetsAt(seed, tick, physicsVersion)
+    targets = remainingTargets()
     if (phase === 'steering') steerHook(before)
     else pull()
   }

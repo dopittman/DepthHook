@@ -163,3 +163,46 @@ test('run validates, copies and replays live tick-stamped commands', () => {
   assert.deepEqual(createDiveRun(42, r.commands()).advance(500), end)
   assert.throws(() => r.advance(Infinity), RangeError)
 })
+
+test('a resumed dive preserves banked wear and removes captures without changing other patrols', () => {
+  const f = fixture('verge-left-fork')
+  const checkpoint = { capturedIds: ['wisp', 'shardback'], integrity: 68.25 }
+  const at30 = createDiveRun(f.seed, f.commands, {}, 2, checkpoint)
+  const at60 = createDiveRun(f.seed, f.commands, {}, 2, checkpoint)
+  const practice = createDiveRun(f.seed, f.commands)
+  for (let tick = 0; tick < f.endTick; tick++) {
+    const state = at30.advance(tickMs)
+    at60.advance(tickMs / 2)
+    assert.deepEqual(at60.advance(tickMs / 2), state)
+    assert.equal(state.integrity, checkpoint.integrity)
+    assert.deepEqual(state.targets, practice.advance(tickMs).targets.filter(t => !checkpoint.capturedIds.includes(t.id)))
+  }
+  assert.equal(at30.snapshot().contact.targetId, 'gutfin')
+  for (const run of [at30, at60, practice]) run.dispose()
+  for (const invalid of [{ capturedIds: ['missing'], integrity: 100 }, { capturedIds: ['wisp','wisp'], integrity: 90 },
+      { capturedIds: [], integrity: 0 }, { capturedIds: [], integrity: Infinity }]) {
+    assert.throws(() => createDiveRun(42, [], {}, 2, invalid), /Invalid dive checkpoint/)
+  }
+})
+
+test('the guaranteed Quickspool changes distance in the same pull and Heavy current adds reel load', async () => {
+  const { surveyRigTuning } = await import('../dist/dive-rig.js')
+  const { rollReward } = await import('../dist/rewards.js')
+  const { starterRig } = await import('../dist/practice.js')
+  const first = rollReward({ transactionId: 'first', attemptId: 'one', seed: 42, species: 'wisp', targetId: 'wisp', first: true })
+  const plain = surveyRigTuning(starterRig, [], 'standard')
+  const equipped = surveyRigTuning(starterRig, [first.item], 'standard')
+  assert.equal(surveyRigTuning(starterRig, [], 'heavy-current').tensionLoad, plain.tensionLoad + 3)
+  const f = fixture('verge-steer-and-haul')
+  function pull(tuning) {
+    const run = createDiveRun(f.seed, f.commands, tuning)
+    run.advance(42 * tickMs)
+    const before = run.snapshot()
+    assert.equal(before.phase, 'latched')
+    const after = run.advance(10 * tickMs)
+    run.dispose()
+    return before.length - after.length
+  }
+  assert.equal(equipped.reelSpeed - plain.reelSpeed, 26)
+  assert.ok(pull(equipped) > pull(plain) + 3, 'Quickspool gains distance through the same snag')
+})

@@ -1,16 +1,13 @@
 import { rollReward, validateReward, applyItems, type Reward, type RewardInput } from './rewards.js'
-import { practiceEncounter, practiceParts, type Slot, type HuntId, type PracticeRig } from './practice.js'
+import { practiceEncounter, type Slot, type HuntId, type PracticeRig } from './practice.js'
 import { starterTuning } from './domain.js'
+import { count, maxSeed, record, requireField, validateRig, stages, contractModifiers, type ContractModifier } from './profile-definitions.js'
+import { validateSurveyLedger, type Survey } from './survey.js'
 
-export const contractModifiers = {
-  standard: { label: 'Standard', description: 'Normal reel load and haul XP.', load: 0, xp: 0 },
-  'heavy-current': { label: 'Heavy current', description: '+3 reel load/s and +5 XP per banked haul.', load: 3, xp: 5 },
-} as const
-export type ContractModifier = keyof typeof contractModifiers
+export { stages, contractModifiers, type ContractModifier } from './profile-definitions.js'
+export { beginSurvey, endSurvey, lockSurveyEquipment, settleSurvey, type Survey } from './survey.js'
 
-export const stages: readonly HuntId[] = ['wisp', 'chain-eater', 'gutfin']
 const definition = 'verge-three-targets'
-const maxSeed = 0xffffffff
 
 interface Capture {
   species: HuntId
@@ -34,8 +31,7 @@ export interface Contract {
   captures: Capture[]
 }
 
-export interface Profile {
-  schemaVersion: 2
+interface ProfileData {
   contentVersion: 1
   revision: number
   workshopRig?: PracticeRig
@@ -47,30 +43,21 @@ export interface Profile {
   contract: Contract | null
 }
 
+interface LegacyProfile extends ProfileData {
+  schemaVersion: 2
+}
+
+export interface Profile extends ProfileData {
+  schemaVersion: 3
+  survey: Survey | null
+  surveyHistory: Survey[]
+}
+
 export function freshProfile(): Profile {
   return {
-    schemaVersion: 2, contentVersion: 1, revision: 0,
+    schemaVersion: 3, survey: null, surveyHistory: [], contentVersion: 1, revision: 0,
     settings: { toggle: false, sound: false },
     rewards: [], equipped: {}, banked: [], history: [], contract: null,
-  }
-}
-
-function requireField(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message)
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function count(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
-
-function validateRig(value: unknown): asserts value is PracticeRig {
-  requireField(record(value), 'Missing rig')
-  for (const slot of ['hook', 'chain', 'winch'] as const) {
-    requireField(practiceParts[slot].some(part => part.id === value[slot]), 'Unknown ' + slot + ' definition')
   }
 }
 
@@ -118,8 +105,8 @@ function validateCheckpoint(value: unknown): void {
   requireField(record(value.settings) && typeof value.settings.toggle === 'boolean' && typeof value.settings.sound === 'boolean', 'Invalid settings')
   if (value.workshopRig !== undefined) validateRig(value.workshopRig)
   requireField(Array.isArray(value.history) && Array.isArray(value.banked), 'Missing profile ledger')
-  const runs = value.contract === null ? [] : [...value.history, value.contract]
-  requireField(value.contract !== null || value.history.length === 0, 'Missing current contract')
+  const runs = value.contract === null ? value.history : [...value.history, value.contract]
+  requireField(value.schemaVersion === 3 || value.contract !== null || value.history.length === 0, 'Missing current contract')
   const seeds = new Set<number>()
   let bankIndex = 0
   for (const [index, run] of runs.entries()) {
@@ -131,7 +118,7 @@ function validateCheckpoint(value: unknown): void {
       requireField(value.banked[bankIndex++] === capture.transactionId, 'Specimen ledger does not match captures')
     }
   }
-  requireField(value.banked.length === bankIndex, 'Unexpected specimen transaction')
+  if (value.schemaVersion !== 3) requireField(value.banked.length === bankIndex, 'Unexpected specimen transaction')
 }
 
 function rewardSource(run: Contract, capture: Capture, first: boolean): RewardInput {
@@ -141,11 +128,9 @@ function rewardSource(run: Contract, capture: Capture, first: boolean): RewardIn
     species: capture.species, targetId: capture.targetId, first }
 }
 
-export function validateProfile(value: unknown): asserts value is Profile {
-  requireField(record(value) && value.schemaVersion === 2, 'Unsupported profile version')
-  validateCheckpoint(value)
+function validateInventory(value: Record<string, unknown>) {
   requireField(Array.isArray(value.rewards) && value.rewards.length === (value.banked as string[]).length && record(value.equipped), 'Invalid reward inventory')
-  const profile = value as unknown as Profile
+  const profile = value as unknown as ProfileData
   let index = 0
   for (const run of [...profile.history, ...(profile.contract ? [profile.contract] : [])]) {
     requireField(typeof run.equipmentLocked === 'boolean', 'Invalid equipment checkpoint')
@@ -157,20 +142,41 @@ export function validateProfile(value: unknown): asserts value is Profile {
   for (const [slot, id] of Object.entries(value.equipped)) {
     requireField(profile.rewards.some(reward => reward.item.id === id && reward.item.slot === slot), 'Invalid equipped item')
   }
+  return index
+}
+
+export function validateProfile(value: unknown): asserts value is Profile {
+  requireField(record(value) && value.schemaVersion === 3, 'Unsupported profile version')
+  validateCheckpoint(value)
+  const legacyReceipts = validateInventory(value)
+  validateSurveyLedger(value as unknown as Profile, legacyReceipts)
 }
 
 // P2.1 saved enough capture provenance to backfill each banked haul exactly once.
 export function decodeProfile(value: unknown): Profile {
   if (record(value) && value.schemaVersion === 1) {
     validateCheckpoint(value)
-    const legacy = value as unknown as Profile
+    const legacy = value as unknown as LegacyProfile
     const rewards: Reward[] = []
     const upgrade = (run: Contract): Contract => {
       for (const capture of run.captures) rewards.push(rollReward(rewardSource(run, capture, !rewards.length)))
       return { ...run, equipmentLocked: run.status === 'active' && run.stage === 0 }
     }
-    const migrated: Profile = { ...legacy, schemaVersion: 2, history: legacy.history.map(upgrade),
+    const migrated: LegacyProfile = { ...legacy, schemaVersion: 2, history: legacy.history.map(upgrade),
       contract: legacy.contract && upgrade(legacy.contract), rewards, equipped: {} }
+    return decodeProfile(migrated)
+  }
+  if (record(value) && value.schemaVersion === 2) {
+    validateCheckpoint(value)
+    validateInventory(value)
+    const legacy = value as unknown as LegacyProfile
+    const current = legacy.contract
+    const closed = current?.status === 'active' ? { ...current, status: 'retreated' as const } : current
+    const migrated: Profile = {
+      ...legacy, schemaVersion: 3, history: closed ? [...legacy.history, closed] : legacy.history,
+      contract: null, surveyHistory: [], survey: null,
+      ...(legacy.workshopRig || !closed ? {} : { workshopRig: { ...closed.rig } }),
+    }
     validateProfile(migrated)
     return migrated
   }
@@ -185,6 +191,7 @@ export function lockEquipment(profile: Profile): Profile {
 }
 
 function allowEquipment(profile: Profile) {
+  requireField(profile.survey?.status !== 'active' || !profile.survey.equipmentLocked, 'This attempt already has a frozen rig')
   requireField(profile.contract?.status !== 'active' || !profile.contract.equipmentLocked, 'This attempt already has a frozen rig')
 }
 
@@ -217,7 +224,7 @@ export function contractTuning(profile: Profile) {
 }
 
 export function startContract(profile: Profile, seed: number, rig: PracticeRig, modifier: ContractModifier = 'standard'): Profile {
-  if (profile.contract?.status === 'active') return profile
+  if (profile.contract?.status === 'active' || profile.survey) return profile
   requireField(Object.hasOwn(contractModifiers, modifier), 'Unknown contract modifier')
   validateRig(rig)
   requireField(count(seed) && seed <= maxSeed, 'Invalid contract seed')

@@ -171,6 +171,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             const { chain, angle } = underwaterPose(state, reduced)
             tracePath(marks.clear().lineStyle(3, 0x151d1b), chain).strokePath()
             tracePath(marks.lineStyle(1.6, tension > 75 ? 0xf08e66 : 0xd3a776), chain).strokePath()
+            for (const [id, sprite] of sprites) sprite.setVisible(state.targets.some(t => t.id === id))
             for (const t of state.targets) {
               sprites.get(t.species)?.setPosition(t.x, t.y)
               if (state.contact?.targetId === t.id) marks.lineStyle(1.4, 0xd2c39c).strokeCircle(t.x, t.y, t.radius + 3)

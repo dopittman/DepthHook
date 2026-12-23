@@ -24,7 +24,7 @@ Use the repository root with package.json. Install Node.js 22+, run `npm ci` and
 - `npm run build` compiles TypeScript, checks replay fixtures and packages the site in dist/.
 - `npm test` runs the domain and profile tests. `npm run replay` checks the steering recordings at 30 and 60 fps.
 - `npm run check` verifies the integrated browser dive, checkpoint store and banked workshop journey. Chromium and local loopback are required.
-- `npm run check:cast` runs the historical renderer/recording comparison while the cast workshop remains available. Use Git tag `p2.4-cast-and-reel` to reproduce the exact migration baseline. Preserve the two P2.4 saves under `Docs/Fixtures/` for S5.
+- `npm run check:cast` runs the historical cast practice and renderer comparison. The shared-map survey is at `/` and rewardless dive practice is at `/?mode=practice`. Use Git tag `p2.4-cast-and-reel` to reproduce the exact migration baseline. Preserve the two P2.4 saves under `Docs/Fixtures/` as S5 migration fixtures.
 
 The current engine pins Phaser 4.3.0 and Rapier 2D 0.21.0. Package both locally for the browser; Node replay loads the same Rapier package. Keep movement at the domain’s 30 Hz step, send renderer-only water/chain motion through the reduced-motion path, and dispatch trace playback by its recorded version.
 

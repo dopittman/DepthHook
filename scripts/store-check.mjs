@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from './serve.mjs';
 
@@ -46,7 +47,7 @@ try {
 
   const starts = await Promise.all([first, second].map(page => page.evaluate(async () => {
     try {
-      return await store.save(session, model.startContract(session, 42, rig));
+      return await store.save(session, model.beginSurvey(session, 42, rig));
     } catch (error) {
       return error.name;
     }
@@ -55,7 +56,7 @@ try {
   const active = starts.find(result => typeof result === 'object');
   assert.equal(active.revision, 1);
   const rejectThenRetry = await first.evaluate(async active => {
-    const hauled = model.finishAttempt(active, active.contract.attemptId, 'hauled', 'wisp-shallow');
+    const hauled = model.settleSurvey(active, active.survey.attemptId, 'hauled', 'gutfin', 92.5);
     const originalPut = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function(value, key) {
       if (key === 'backup') throw new DOMException('Simulated quota failure', 'QuotaExceededError');
@@ -83,8 +84,8 @@ try {
 
   // Redelivery after the successful retry, through both the attempt and storage boundaries.
   const duplicate = await second.evaluate(async ({ active, haul }) => {
-    const redelivery = model.finishAttempt(haul, active.contract.attemptId, 'hauled', 'wisp-shallow');
-    const staleAward = model.finishAttempt(active, active.contract.attemptId, 'hauled', 'wisp-shallow');
+    const redelivery = model.settleSurvey(haul, active.survey.attemptId, 'hauled', 'gutfin', 92.5);
+    const staleAward = model.settleSurvey(active, active.survey.attemptId, 'hauled', 'gutfin', 92.5);
     let errorName;
     try { await store.save(active, staleAward); } catch (error) { errorName = error.name; }
     return { redelivery, errorName, stored: (await store.load()).profile };
@@ -97,7 +98,7 @@ try {
     const next = { ...haul, settings: { toggle: true, sound: false } };
     const saved = await store.save(haul, next);
     const damaged = structuredClone(saved);
-    damaged.contract.rig.hook = 'missing-hook';
+    damaged.survey.rig.hook = 'missing-hook';
     await readOrReplace('primary', damaged);
     return saved;
   }, haul);
@@ -112,17 +113,35 @@ try {
   }
   assert.deepEqual(await first.evaluate(() => store.load()), { profile: recovered.profile, notice: '' });
 
-  const legacy = structuredClone(recovered.profile);
-  legacy.schemaVersion = 1;
-  delete legacy.rewards;
-  delete legacy.equipped;
-  delete legacy.contract.equipmentLocked;
-  await first.evaluate(legacy => readOrReplace('primary', legacy), legacy);
-  const migrated = await second.evaluate(() => store.load());
-  assert.match(migrated.notice, /upgraded/i);
-  assert.deepEqual(migrated.profile, { ...recovered.profile, revision: legacy.revision + 1 });
-  assert.deepEqual(await first.evaluate(() => readOrReplace('backup')), legacy);
-  assert.deepEqual(await first.evaluate(() => store.load()), { profile: migrated.profile, notice: '' });
+  for (const name of ['p24-before', 'p24-after']) {
+    const fixture = JSON.parse(await readFile(new URL('../Docs/Fixtures/' + name + '.json', import.meta.url), 'utf8'));
+    await first.evaluate(async fixture => {
+      await readOrReplace('revision', fixture.revision);
+      await readOrReplace('primary', fixture);
+      await readOrReplace('backup', fixture);
+    }, fixture);
+    const [one, two] = await Promise.all([first, second].map(page => page.evaluate(() => store.load())));
+    assert.equal([one, two].filter(result => /upgraded/i.test(result.notice)).length, 1);
+    assert.deepEqual(one.profile, two.profile);
+    const migrated = one.profile;
+    assert.equal(migrated.schemaVersion, 3);
+    assert.equal(migrated.revision, fixture.revision + 1);
+    assert.equal(migrated.contract, null);
+    assert.equal(migrated.survey, null);
+    const closed = { ...fixture.contract, status: fixture.contract.status === 'active' ? 'retreated' : fixture.contract.status };
+    assert.deepEqual(migrated.history, [...fixture.history, closed]);
+    for (const field of ['rewards', 'banked', 'equipped', 'settings']) {
+      assert.deepEqual(migrated[field], fixture[field]);
+    }
+    assert.deepEqual(await first.evaluate(() => readOrReplace('backup')), fixture);
+    assert.deepEqual(await first.evaluate(() => store.load()), { profile: migrated, notice: '' });
+    // Recovery can also read the unmodified, tagged v2 backup.
+    await first.evaluate(() => readOrReplace('primary', { damaged: 'after-migration' }));
+    const repair = await second.evaluate(() => store.load());
+    assert.match(repair.notice, /backup/);
+    assert.deepEqual(repair.profile, { ...migrated, revision: migrated.revision + 1 });
+    assert.deepEqual(await first.evaluate(() => readOrReplace('backup')), fixture);
+  }
 
   await second.evaluate(async () => {
     await readOrReplace('primary', { damaged: 'primary' });
@@ -131,7 +150,7 @@ try {
   await assert.rejects(first.evaluate(() => store.load()), /local save was preserved/);
   assert.deepEqual(await first.evaluate(() => readOrReplace('primary')), { damaged: 'primary' });
   assert.deepEqual(await first.evaluate(() => readOrReplace('backup')), { damaged: 'backup' });
-  console.log('IndexedDB checkpoints passed concurrent starts, atomic rollback and retry, duplicate award delivery, missing definition recovery, stale saves and unreadable copies.');
+  console.log('IndexedDB checkpoints passed concurrent starts, atomic rollback and retry, duplicate award delivery, both tagged P2.4 migrations, original-backup recovery, stale saves and unreadable copies.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

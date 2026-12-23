@@ -9,8 +9,40 @@
 </head>
 <body>
   <main>
-    <header><h1>Gravehook</h1><a href="./cast.html?mode=contract">Workshop ↗</a></header>
-    <div class="station">
+    <header><h1>Gravehook</h1><a id="mode-link" href="./?mode=practice">Practice dive ↗</a></header>
+    <section id="survey-panel" aria-labelledby="survey-title" data-view="workshop">
+      <div class="survey-heading"><h2 id="survey-title" tabindex="-1">Surface workshop</h2><span id="survey-progress"></span></div>
+      <p id="survey-notice" role="status">Opening the local checkpoint…</p>
+      <details id="survey-orders" hidden>
+        <summary>Objectives</summary>
+        <p id="survey-remaining"></p>
+      </details>
+      <div id="survey-preview" hidden>
+        <p>Bring these specimens back to the winch in any order. Each haul banks its reward and saves the chain’s remaining integrity.</p>
+        <ul id="survey-targets"></ul>
+        <label for="survey-modifier">Current</label>
+        <select id="survey-modifier"></select><p id="survey-condition"></p>
+      </div>
+      <div id="survey-breach" hidden><img id="survey-specimen" alt="" width="80" height="80"><div><h3 id="survey-catch"></h3><p id="survey-payout"></p></div></div>
+      <div class="survey-actions">
+        <button id="survey-action" class="primary" disabled>Loading profile…</button>
+        <button id="survey-continue" hidden>Continue survey</button>
+        <button id="survey-workshop" hidden>Workshop</button>
+        <button id="survey-retreat" hidden>Retreat</button>
+      </div>
+      <div class="survey-bench">
+        <details id="survey-storage" class="settings" hidden>
+          <summary>Banked gear</summary>
+          <p id="survey-totals"></p><p id="survey-empty">Haul a specimen to bank your first part.</p>
+          <div id="survey-inventory" hidden>
+            <label for="survey-item">Inspect part</label><select id="survey-item"></select>
+            <p id="survey-description"></p><p id="survey-comparison"></p>
+            <button id="survey-equip">Equip part</button>
+          </div>
+        </details>
+      </div>
+    </section>
+    <div class="station" id="dive-station" hidden>
       <section class="rig" aria-label="Dive controls">
         <div class="instrument">
           <div class="readout"><h2>The Fractured Verge</h2><span id="dive-depth">0.0 m</span></div>

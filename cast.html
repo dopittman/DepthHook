@@ -10,7 +10,7 @@
     <main>
       <header>
         <h1>Gravehook</h1>
-        <nav aria-label="Game mode"><a href="./">Dive</a> · <a href="./cast.html">Cast practice</a> · <a href="./cast.html?mode=contract">Workshop</a></nav>
+        <nav aria-label="Game mode"><a href="./">Dive</a> · <a href="./cast.html">Cast practice</a> · <a href="./?mode=contract">Workshop</a></nav>
       </header>
       <section class="deck" aria-label="Extraction rig">
         <div class="field">
@@ -113,6 +113,14 @@
         </aside>
       </section>
     </main>
-    <script type="module" src="./scene.js"></script>
+    <script type="module">
+      const options = new URLSearchParams(location.search)
+      if (options.get('mode') === 'contract') {
+        options.delete('renderer')
+        location.replace('./?' + options + location.hash)
+      } else {
+        await import('./scene.js')
+      }
+    </script>
   </body>
 </html>

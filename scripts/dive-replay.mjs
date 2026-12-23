@@ -7,7 +7,7 @@ import { createDiveRun } from '../dist/dive.js';
 export function replayDive(recording, fps) {
   const { seed, commands, tuning, endTick } = recording;
   assert.ok(Number.isSafeInteger(endTick) && endTick >= 0, 'Invalid recording end tick');
-  const run = createDiveRun(seed, commands, tuning, recording.version);
+  const run = createDiveRun(seed, commands, tuning, recording.version, recording.checkpoint);
   const frames = Math.ceil(endTick * fps / 30);
   for (let i = 0; i < frames; i++) run.advance(1000 / fps);
   const snapshot = run.snapshot();

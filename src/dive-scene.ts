@@ -1,7 +1,8 @@
 import { clearSegment, guidePath, verge } from './cavern.js'
-import { createDiveRun, type DiveSnapshot } from './dive.js'
+import { createDiveRun, type DiveSnapshot, type DiveCheckpoint } from './dive.js'
 import type { Point } from './domain.js'
-import { diveRigTuning, divePartEffects } from './dive-rig.js'
+import { diveRigTuning, divePartEffects, surveyRigTuning } from './dive-rig.js'
+import { mountSurvey } from './survey-panel.js'
 import { hunts, starterRig, practiceParts, type Slot } from './practice.js'
 import { makeChart, mountDive, interpolateDive } from './dive-renderer.js'
 
@@ -48,8 +49,14 @@ const guidance = (from: Point, to: Point) => {
 async function start() {
   const renderer = await mountDive(stage)
   const chart = makeChart(element<HTMLCanvasElement>('map'))
-  const requested = Number(new URLSearchParams(location.search).get('seed') ?? '42')
-  let seed = Number.isInteger(requested) && requested >= 0 && requested <= 0xffffffff ? requested : 42
+  const options = new URLSearchParams(location.search)
+  const practice = options.get('mode') === 'practice'
+  const requested = options.has('seed') ? Number(options.get('seed')) : NaN
+  const explicitSeed = Number.isInteger(requested) && requested >= 0 && requested <= 0xffffffff ? requested : undefined
+  let seed = explicitSeed ?? 42
+  let checkpoint: DiveCheckpoint | undefined
+  let survey: ReturnType<typeof mountSurvey> | undefined
+  const canPlay = () => practice || Boolean(survey?.live())
   let rig = { ...starterRig }
   let tuning = diveRigTuning(rig)
   const slots = Object.keys(practiceParts) as Slot[]
@@ -99,7 +106,7 @@ async function start() {
     held = false
   }
   function pressPull() {
-    if (paused || !catchActive(state) || arrows.size && !held || pointer?.role === 'steer') return
+    if (!canPlay() || paused || !catchActive(state) || arrows.size && !held || pointer?.role === 'steer') return
     if (held && toggle.checked) stopPull()
     else if (!held) {
       command('reel-start')
@@ -122,14 +129,14 @@ async function start() {
   function newScrollSample() { return { frames: 0, elapsedMs: 0, longestMs: 0, over34Ms: 0 } }
   let scrollFrames = newScrollSample()
   function togglePause() {
-    if (ended(state)) return
+    if (!canPlay() || ended(state)) return
     resetInputs()
     paused = !paused
     previous = performance.now()
     update()
   }
   function onPointerDown(event: PointerEvent) {
-    if (paused || ended(state) || pointer || !event.isPrimary || event.button !== 0) return
+    if (!canPlay() || paused || ended(state) || pointer || !event.isPrimary || event.button !== 0) return
     const owner = event.currentTarget as HTMLElement
     const role = state.phase === 'steering' ? 'steer' : 'reel'
     if (owner === reel && role === 'steer') return
@@ -179,7 +186,7 @@ async function start() {
     }
   }
   window.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
+    if (!canPlay() || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
     const target = event.target as HTMLElement
     if (event.code === 'Escape' && !event.repeat) { event.preventDefault(); togglePause(); return }
     if (target.matches('input,select,textarea') || target.isContentEditable) return
@@ -213,24 +220,21 @@ async function start() {
     if (document.hidden && !paused && !ended(state)) togglePause()
   })
   travel.onclick = () => {
-    if (paused || state.phase !== 'steering' || !guide.value || pointer) return
+    if (!canPlay() || paused || state.phase !== 'steering' || !guide.value || pointer) return
     guiding = guide.value
     stage.focus({ preventScroll: true })
     update()
   }
   pause.onclick = togglePause
   release.onclick = () => {
-    if (paused || ended(state)) return
+    if (!canPlay() || paused || ended(state)) return
     resetInputs()
     command('abort')
   }
-  function startNext() {
+  function launch(clearChart: boolean) {
     resetInputs()
-    seed = (seed + 1) >>> 0
-    rig = { ...selected }
-    tuning = diveRigTuning(rig)
     run.dispose()
-    run = createDiveRun(seed, [], tuning)
+    run = createDiveRun(seed, [], tuning, 2, checkpoint)
     state = run.snapshot()
     before = state
     lastSteer = { x: 0, y: 0 }
@@ -239,15 +243,22 @@ async function start() {
     scrollFrames = newScrollSample()
     accumulated = 0
     previous = performance.now()
-    chart.reset()
+    if (clearChart) chart.reset()
     update()
     stage.focus({ preventScroll: true })
+  }
+  function startNext() {
+    if (!practice) return
+    seed = (seed + 1) >>> 0
+    rig = { ...selected }
+    tuning = diveRigTuning(rig)
+    launch(true)
   }
   restart.onclick = startNext
   fit.onclick = startNext
   function trace() {
     return { version: 2, region: 'fractured-verge', ticksPerSecond: 30, seed, rig: { ...rig }, tuning: { ...tuning },
-      commands: run.commands().filter(c => c.tick <= state.tick), events: run.events(), endTick: state.tick,
+      ...(checkpoint && { checkpoint }), commands: run.commands().filter(c => c.tick <= state.tick), events: run.events(), endTick: state.tick,
       snapshot: run.snapshot(), scrollingFrames: { ...scrollFrames } }
   }
   button('trace').onclick = () => {
@@ -283,6 +294,7 @@ async function start() {
 
   let lastOptions = ''
   function update() {
+    if (element('station').hidden) return
     renderer.draw(state, motion.checked)
     updateReadings()
   }
@@ -305,10 +317,12 @@ async function start() {
     release.disabled = terminal || paused
     setText(release, latched ? 'Let go' : 'Surface')
     const atWinch = state.phase === 'steering' && state.length < 1 && !pointer && !arrows.size && !guiding
-    parts.disabled = !terminal && !atWinch || paused
-    fit.disabled = parts.disabled
-    setText(fitHint, parts.disabled ? 'Surface to change parts.' : 'Fitted parts take effect when you start the next dive.')
-    restart.hidden = !terminal
+    if (practice) {
+      parts.disabled = !terminal && !atWinch || paused
+      fit.disabled = parts.disabled
+      setText(fitHint, parts.disabled ? 'Surface to change parts.' : 'Fitted parts take effect when you start the next dive.')
+    }
+    restart.hidden = !terminal || !practice
     setText(reel, toggle.checked ? (held ? 'Stop reeling' : 'Start reeling') : 'Hold to reel')
     setText(pause, paused ? 'Resume' : 'Pause')
     setText(phase, paused ? 'Paused' : phases[state.phase])
@@ -334,7 +348,7 @@ async function start() {
   }
   const step = 1000 / 30
   function frame(now: number) {
-    if (!paused && !ended(state)) {
+    if (canPlay() && !paused && !ended(state)) {
       const startTick = state.tick
       const elapsed = Math.max(0, now - previous)
       if (!document.hidden && state.phase === 'steering' && Math.hypot(state.velocity.x, state.velocity.y) > 1) {
@@ -352,18 +366,48 @@ async function start() {
       }
       const pose = ended(state) ? state : interpolateDive(before, state, Math.max(0, accumulated / step))
       renderer.draw(pose, motion.checked)
-      if (startTick !== state.tick) updateReadings()
+      if (startTick !== state.tick) {
+        updateReadings()
+        if (ended(state)) survey?.settle(state, hint.textContent ?? phases[state.phase])
+      }
     } else accumulated = 0
     previous = now
     requestAnimationFrame(frame)
   }
   new ResizeObserver(() => update()).observe(stage)
+  if (!practice) {
+    let surveyId = ''
+    survey = mountSurvey({
+      selectedRig: () => ({ ...selected }),
+      restoreRig(next) {
+        Object.assign(selected, next)
+        for (const slot of slots) {
+          element<HTMLSelectElement>(slot).value = selected[slot]
+          setText(element(slot + '-effect'), divePartEffects[selected[slot]])
+        }
+      },
+      launch(profile) {
+        const saved = profile.survey!
+        seed = saved.seed
+        rig = { ...saved.rig }
+        const equipped = profile.rewards.map(r => r.item).filter(item => profile.equipped[item.slot] === item.id)
+        tuning = surveyRigTuning(rig, equipped, saved.modifier)
+        checkpoint = { capturedIds: saved.captures.map(capture => capture.targetId), integrity: saved.integrity }
+        launch(surveyId !== saved.id)
+        surveyId = saved.id
+      },
+      stop() { resetInputs(); paused = true },
+    }, () => explicitSeed ?? crypto.getRandomValues(new Uint32Array(1))[0])
+    await survey.load()
+  }
   update()
   requestAnimationFrame(frame)
 }
 
 void start().catch(error => {
   console.error(error)
+  document.getElementById('survey-panel')!.hidden = true
+  element('station').hidden = false
   setText(phase, 'Cavern unavailable')
   setText(hint, 'The cavern could not open. Reload to try again.')
   button('retry').hidden = false

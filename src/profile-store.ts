@@ -105,7 +105,7 @@ export function createProfileStore() {
           if (primary === record.primary) return { profile: primary, notice: '' };
           const profile = { ...primary, revision: advance(revision) };
           writeCheckpoint(store, profile, record.primary);
-          return { profile, notice: 'Profile upgraded. Earlier banked hauls now include their rewards.' };
+          return { profile, notice: 'Profile upgraded for cavern surveys. Earlier banked hauls and equipment are available in the workshop.' };
         }
 
         const backup = readable(record.backup);
