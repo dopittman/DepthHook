@@ -2,6 +2,7 @@ import { createRun } from './run.js';
 import { fixture } from './fixture.js';
 import type { CastCommand, Snapshot } from './domain.js';
 
+import { startFrames } from './platform.js';
 import { mountRenderer } from './renderer.js';
 const shaft = document.querySelector<HTMLElement>('#shaft')!;
 const phase = document.querySelector<HTMLElement>('#phase')!;
@@ -10,8 +11,7 @@ const result = document.querySelector<HTMLOutputElement>('output')!;
 const replay = document.querySelector<HTMLButtonElement>('button')!;
 let run = createRun(fixture.seed, []);
 let state = run.snapshot();
-let frame = 0;
-let previous = 0;
+let stopFrames: (() => void) | undefined;
 let commandsInUse: readonly CastCommand[] = [];
 const selector = document.querySelector<HTMLSelectElement>('#renderer')!;
 const choice = new URLSearchParams(location.search).get('renderer') === 'pixi' ? 'pixi' : 'phaser';
@@ -30,23 +30,22 @@ function render(s: Snapshot) {
   if (result.value !== message) result.value = message;
 }
 
-function advance(now: number) {
-  state = run.advance(Math.max(0, now - previous));
-  previous = now;
+function advance(elapsedMs: number) {
+  state = run.advance(elapsedMs);
   render(state);
-  if (state.phase !== 'latched' && state.phase !== 'missed') frame = requestAnimationFrame(advance);
+  return state.phase !== 'latched' && state.phase !== 'missed';
 }
 
 function start(commands: readonly CastCommand[]) {
   commandsInUse = commands;
-  cancelAnimationFrame(frame);
+  stopFrames?.();
   run = createRun(fixture.seed, commands);
   state = run.snapshot();
   render(state);
-  previous = performance.now();
-  frame = requestAnimationFrame(advance);
+  stopFrames = startFrames(advance);
 }
 
+Object.defineProperty(window, 'gravehookEvents', { get: () => run.events() });
 Object.defineProperty(window, 'gravehookSnapshot', { get: () => structuredClone(state) });
 replay.addEventListener('click', () => start(fixture.commands));
 let pointer: number | null = null;

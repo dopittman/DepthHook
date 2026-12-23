@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** P0.1 and P0.2 have passed, including the physical iPhone check. See the handoff at the end for reproduction commands and the P0.3 resume step. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** P0 is complete. The handoff at the end records the P0.3 replay checks and the P1.1 resume step. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision comes when someone hauls their first creature, understands why the chain nearly broke, and chooses to cast again. The second comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after both decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -193,3 +193,18 @@ Treat counts below as coverage targets. An item only counts when obtainable, ins
 **Physical phone acceptance.** On comparison build `7ac341e`, the developer manually tested both renderers in Safari on the iPhone 15 Pro Max and reported “PixiJS passed, Phaser passed.” The checklist covered releasing outside at tick 0, replaying the shallow Wisp hit at tick 12, retaining rope and ring alignment through landscape and back to portrait, and tapping for a corner miss followed by a center hit.
 
 **Next owner.** Primary resumes P0.3 by running `npm run check` against the Phaser default and reviewing the existing skeleton against the remaining P0.3 criteria.
+
+### P0.3 runnable skeleton
+
+**Accepted.** The default Phaser scene and the headless application run reached identical terminal snapshots for `verge-first-cast` v1. Both consumed seed 42 and the recorded tick-1 cast toward (180, 500).
+
+| Browser frame schedule | Frames until contact | Simulation tick | Contact |
+|---|---:|---:|---|
+| 30 fps | 12 | 12 | wisp-shallow |
+| 60 fps | 24 | 12 | wisp-shallow |
+
+The browser test starts Phaser, operates the replay button and delivers controlled animation-frame timestamps. It checks intermediate ticks and phases, final hook and target positions, contact, event history, readout and rendered marks. The headless range-miss recording ends at tick 23 at both rates. The existing desktop and portrait input checks also passed.
+
+**UI handoff.** [Snapshot](../src/domain.ts) is the frame read model for the hook, targets, phase and contact. The [application runner](../src/run.ts) returns the ordered event history for the current run. A latch emits one `{ type: 'latched', targetId: 'wisp-shallow', tick: 12 }` event even if the terminal state is drawn again. The [versioned recordings](../src/fixture.ts) provide hit and miss event fixtures. The [browser frame clock](../src/platform.ts) supplies elapsed time to the scene, and both renderers draw from the same snapshot.
+
+**Resume.** From the repository root, run `npm run check` for the build, content validation, unit tests, headless replays and browser gate. Use `npm start` for the scene or `npm run replay` for the recorded inputs, events and final states. Gameplay owns P1.1 next, beginning with the latch-to-reel transition against this baseline.

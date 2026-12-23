@@ -1,5 +1,9 @@
 import { createSimulation, type CastCommand } from './domain.js'
 
+export type RunEvent =
+  | { type: 'latched', tick: number, targetId: string }
+  | { type: 'missed', tick: number }
+
 export const ticksPerSecond = 30
 
 /** Consume wall time in fixed-size steps. The simulation owns all contact decisions. */
@@ -21,6 +25,7 @@ export function createRun(seed: number, commands: readonly CastCommand[]) {
   }
 
   const simulation = createSimulation(seed)
+  const events: RunEvent[] = []
   let accumulated = 0
   function advance(elapsedMs: number) {
     if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
@@ -30,9 +35,11 @@ export function createRun(seed: number, commands: readonly CastCommand[]) {
     let state = simulation.snapshot()
     while (accumulated >= 1000 && (state.phase === 'ready' || state.phase === 'casting')) {
       state = simulation.step(byTick.get(state.tick + 1) ?? [])
+      if (state.contact) events.push({ type: 'latched', ...state.contact })
+      else if (state.phase === 'missed') events.push({ type: 'missed', tick: state.tick })
       accumulated -= 1000
     }
     return state
   }
-  return { snapshot: simulation.snapshot, advance }
+  return { snapshot: simulation.snapshot, advance, events: () => events.map(event => ({ ...event })) }
 }

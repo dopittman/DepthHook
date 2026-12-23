@@ -24,6 +24,75 @@ async function terminal(page) {
   return page.evaluate(() => window.gravehookSnapshot);
 }
 
+async function checkResult(page, state) {
+  const result = page.getByTestId('result');
+  assert.ok(await result.isVisible(), 'Replay result must be visible');
+  const label = await result.innerText();
+  assert.ok(label.includes(state.contact.targetId));
+  assert.match(label, new RegExp('\\b' + state.contact.tick + '\\b'));
+}
+
+async function checkSchedules(browser, baseURL) {
+  assert.ok(fixture.expectedEvents?.length, 'Replay fixture must declare expected events');
+  const page = await browser.newPage({ viewport: desktop });
+  try {
+    await page.goto(baseURL);
+    const button = page.getByTestId('replay');
+    await page.waitForFunction(() => window.gravehookSnapshot?.phase === 'ready');
+    assert.equal(await page.locator('#renderer').inputValue(), 'phaser');
+    assert.ok(await button.isEnabled());
+    for (const fps of [30, 60]) {
+      const frames = await button.evaluate((button, fps) => {
+        // Phaser has finished booting. Control the clock only while the scene plays this cast.
+        const request = window.requestAnimationFrame;
+        const cancel = window.cancelAnimationFrame;
+        const pending = new Map();
+        let nextId = 0;
+        let now = 0;
+        const frames = [];
+        try {
+          window.requestAnimationFrame = callback => {
+            pending.set(++nextId, callback);
+            return nextId;
+          };
+          window.cancelAnimationFrame = id => pending.delete(id);
+          Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
+          button.click();
+          for (let frame = 1; pending.size && frame <= fps * 5; frame++) {
+            // Round up to the next microsecond so whole ticks land on their boundary.
+            now = Math.ceil(frame * 1_000_000 / fps) / 1000;
+            const callbacks = [...pending.values()];
+            pending.clear();
+            for (const callback of callbacks) callback(now);
+            const { tick, phase } = window.gravehookSnapshot;
+            frames.push({ tick, phase });
+          }
+        } finally {
+          window.requestAnimationFrame = request;
+          window.cancelAnimationFrame = cancel;
+          delete performance.now;
+        }
+        return frames;
+      }, fps);
+      const state = replay(fps);
+      const framesPerTick = fps / 30;
+      assert.equal(frames.length, state.tick * framesPerTick, 'Frame count at ' + fps + ' fps');
+      frames.forEach(({ tick, phase }, index) => {
+        assert.equal(tick, Math.floor((index + 1) / framesPerTick));
+        assert.equal(phase, tick === 0 ? 'ready' : tick === state.tick ? state.phase : 'casting');
+      });
+      assert.deepEqual(await page.evaluate(() => window.gravehookSnapshot), state);
+      assert.deepEqual(await page.evaluate(() => window.gravehookCommands), fixture.commands);
+      assert.deepEqual(await page.evaluate(() => window.gravehookEvents), fixture.expectedEvents);
+      await checkResult(page, state);
+      await checkMarks(page, page.locator('#shaft canvas'), state);
+      console.log(`Phaser replay at ${fps} fps: ${frames.length} frames, ${state.contact.targetId} at tick ${state.tick}.`);
+    }
+  } finally {
+    await page.close();
+  }
+}
+
 // Read the composited screenshot so WebGL drawing-buffer retention is irrelevant.
 async function checkMarks(page, canvas, state) {
   const target = state.targets.find(target => target.id === state.contact.targetId);
@@ -104,9 +173,7 @@ async function exercise(browser, baseURL, renderer, touch) {
     await page.getByTestId('replay').click();
     assert.deepEqual(await terminal(page), expected);
     assert.deepEqual(await page.evaluate(() => window.gravehookCommands), fixture.commands);
-    const label = await page.getByTestId('result').innerText();
-    assert.ok(label.includes(expected.contact.targetId));
-    assert.match(label, new RegExp('\\b' + expected.contact.tick + '\\b'));
+    await checkResult(page, expected);
     await checkMarks(page, canvas, expected);
 
     const before = await canvas.boundingBox();
@@ -129,6 +196,7 @@ try {
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
   console.log('Chromium', browser.version());
   const baseURL = 'http://127.0.0.1:' + server.address().port;
+  await checkSchedules(browser, baseURL);
   for (const renderer of ['pixi', 'phaser']) {
     for (const touch of [false, true]) await exercise(browser, baseURL, renderer, touch);
   }

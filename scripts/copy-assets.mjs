@@ -1,4 +1,7 @@
 import { copyFile } from 'node:fs/promises';
+import { fixtures, validateFixtures } from '../dist/fixture.js';
+
+validateFixtures(fixtures);
 
 for (const asset of ['index.html', 'style.css', 'shaft.svg', 'wisp.svg', 'hook.svg']) {
   await copyFile(asset, `dist/${asset}`);
