@@ -1,0 +1,224 @@
+import type PhaserAPI from 'phaser'
+import type { Point } from './domain.js'
+import type { DiveSnapshot } from './dive.js'
+import { verge } from './cavern.js'
+
+declare const Phaser: typeof PhaserAPI
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+
+interface DiveRenderer {
+  draw(state: DiveSnapshot, reducedMotion: boolean): void
+  screenToWorld(point: Point): Point
+  worldToScreen(point: Point): Point
+  visible(point: Point): boolean
+}
+
+function terrain(scene: PhaserAPI.Scene) {
+  const ink = scene.make.graphics()
+  const { rows, tileSize: size, width, height, origin } = verge
+  ink.fillStyle(0x182929).fillRect(0, 0, width, height)
+  for (let row = 0; row < rows.length; row++) {
+    for (let col = 0; col < rows[row].length; col++) {
+      const x = col * size, y = row * size
+      const grain = Math.abs(Math.floor(Math.sin(col * 174.3 + row * 23.1) * 3347)) % 29
+      if (rows[row][col] === '.') {
+        // Broken masonry joints and sediment marks in the back of the shaft.
+        if (grain % 3 === 0) {
+          ink.lineStyle(1, 0x60756b, .22).lineBetween(x + grain, y + 9, x + 41, y + 9)
+          ink.lineBetween(x + grain, y + 9, x + grain - 2, y + 19)
+        }
+        ink.fillStyle(0x8da594, .32).fillCircle(x + 8 + grain, y + (grain * 7) % 43, .8)
+        continue
+      }
+      ink.fillStyle(0x202a28).fillRect(x, y, size, size)
+      if (grain % 2) {
+        const fracture = [{ x: x + 1, y: y + 8 + grain }, { x: x + 11, y: y + 4 + grain },
+          { x: x + 18, y: y + 5 + grain }, { x: x + 28 + grain / 2, y: y + grain - 3 }]
+        ink.lineStyle(1.5, 0x37433c, .8).strokePoints(fracture)
+      }
+      const edge = (x1: number, y1: number, x2: number, y2: number) => {
+        const inwardX = Math.sign(x + size / 2 - (x1 + x2) / 2)
+        const inwardY = Math.sign(y + size / 2 - (y1 + y2) / 2)
+        const ridge = (offset: number) => ({ x: x1 + (x2 - x1) * offset, y: y1 + (y2 - y1) * offset })
+        const a = ridge(.22), b = ridge(.63)
+        const band = [{ x: x1, y: y1 }, { x: x2, y: y2 },
+          { x: x2 + 6 * inwardX, y: y2 + 6 * inwardY },
+          { x: b.x + (10 + grain / 2) * inwardX, y: b.y + (10 + grain / 2) * inwardY },
+          { x: a.x + (6 + grain / 3) * inwardX, y: a.y + (6 + grain / 3) * inwardY },
+          { x: x1 + 6 * inwardX, y: y1 + 6 * inwardY }]
+        ink.fillStyle(0x34433b).fillPoints(band, true)
+        ink.lineStyle(1, 0x64705f).strokePoints(band.slice(2))
+        ink.lineStyle(2.4, 0x71816c).lineBetween(x1, y1, x2, y2)
+      }
+      if (rows[row - 1]?.[col] === '.') edge(x, y, x + size, y)
+      if (rows[row + 1]?.[col] === '.') edge(x, y + size, x + size, y + size)
+      if (rows[row][col - 1] === '.') edge(x, y, x, y + size)
+      if (rows[row][col + 1] === '.') edge(x + size, y, x + size, y + size)
+    }
+  }
+  ink.fillStyle(0x999883).fillRect(origin.x - 66, origin.y - 22, 132, 5)
+  ink.lineStyle(3, 0xaaa58a).strokeTriangle(origin.x - 15, origin.y - 18, origin.x + 15, origin.y - 18, origin.x, origin.y)
+  ink.fillStyle(0x383f37).fillCircle(origin.x, origin.y - 7, 10)
+  ink.lineStyle(2, 0xcaa570).strokeCircle(origin.x, origin.y - 7, 9)
+  for (const side of [-1, 1]) {
+    const x = origin.x + side * 55
+    ink.lineStyle(1, 0x8c8067).lineBetween(x, origin.y - 17, x, origin.y - 4)
+    for (let radius = 22; radius >= 6; radius -= 4) ink.fillStyle(0xffc684, .022).fillCircle(x, origin.y, radius)
+    ink.fillStyle(0xb9996e).fillRect(x - 3, origin.y - 5, 6, 9)
+    ink.fillStyle(0xffdfa2).fillRect(x - 1.7, origin.y - 3, 3.4, 5)
+  }
+  ink.generateTexture('verge-terrain', width, height)
+  ink.destroy()
+  scene.add.image(0, 0, 'verge-terrain').setOrigin(0)
+}
+
+export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
+  await new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = './phaser-vendor.js'
+    script.onload = () => resolve()
+    script.onerror = () => reject(new Error('Phaser could not load'))
+    document.head.append(script)
+  })
+  const images = await Promise.all(['hook', 'wisp', 'gutfin', 'shardback', 'chain-eater'].map(async id => {
+    const image = new Image()
+    image.src = './' + id + '.svg'
+    await image.decode()
+    return { id, image }
+  }))
+  return new Promise((resolve, reject) => {
+    class Cavern extends Phaser.Scene {
+      create() {
+        try {
+          for (const { id, image } of images) this.textures.addImage(id, image)
+          terrain(this)
+          const sprites = new Map(verge.creatures.map(target => [
+            target.id, this.add.image(target.x, target.y, target.species).setDisplaySize(target.radius * 2, target.radius * 2)
+          ]))
+          const marks = this.add.graphics()
+          const hook = this.add.image(verge.origin.x, verge.origin.y, 'hook')
+          const camera = this.cameras.main.setOrigin(0, 0)
+          let origin = { x: 0, y: 0 }, zoom = 1, width = 0, height = 0
+          let previousHook: Point | undefined
+          function screenToWorld(point: Point) {
+            const rect = host.getBoundingClientRect()
+            return { x: origin.x + (point.x - rect.left) / zoom, y: origin.y + (point.y - rect.top) / zoom }
+          }
+          function worldToScreen(point: Point) {
+            const rect = host.getBoundingClientRect()
+            return { x: rect.left + (point.x - origin.x) * zoom, y: rect.top + (point.y - origin.y) * zoom }
+          }
+          function visible(point: Point) {
+            return point.x >= origin.x && point.x <= origin.x + width / zoom &&
+              point.y >= origin.y && point.y <= origin.y + height / zoom
+          }
+          queueMicrotask(() => this.game.loop.sleep())
+          resolve({ worldToScreen, screenToWorld, visible, draw: (state, reduced) => {
+            const resized = width !== host.clientWidth || height !== host.clientHeight
+            if (resized) {
+              width = Math.max(1, host.clientWidth)
+              height = Math.max(1, host.clientHeight)
+              const density = Math.min(2, window.devicePixelRatio)
+              this.scale.resize(Math.round(width * density), Math.round(height * density))
+              this.game.canvas.style.width = '100%'
+              this.game.canvas.style.height = '100%'
+              zoom = Math.min(width / 340, height / 285)
+              camera.setZoom(zoom * density)
+            }
+            const w = width / zoom, h = height / zoom
+            const recenter = !previousHook || resized || Math.hypot(previousHook.x - state.hook.x, previousHook.y - state.hook.y) > 100
+            previousHook = state.hook
+            if (recenter || !reduced) {
+              origin = { x: state.hook.x - w * .5, y: state.hook.y - h * .35 }
+            } else {
+              // A wide stationary window avoids continuous tracking while keeping the hook in view.
+              origin.x = clamp(origin.x, state.hook.x - w * .78, state.hook.x - w * .22)
+              origin.y = clamp(origin.y, state.hook.y - h * .76, state.hook.y - h * .2)
+            }
+            origin.x = clamp(origin.x, 0, Math.max(0, verge.width - w))
+            origin.y = clamp(origin.y, 0, Math.max(0, verge.height - h))
+            camera.setScroll(origin.x, origin.y)
+            const tension = state.capture?.tension ?? 0
+            marks.clear().lineStyle(3, 0x151d1b).strokePoints(state.route)
+            marks.lineStyle(1.6, tension > 75 ? 0xf08e66 : 0xd3a776).strokePoints(state.route)
+            for (const t of state.targets) {
+              sprites.get(t.species)?.setPosition(t.x, t.y)
+              if (state.contact?.targetId === t.id) marks.lineStyle(1.4, 0xd2c39c).strokeCircle(t.x, t.y, t.radius + 3)
+            }
+            hook.setPosition(state.hook.x, state.hook.y)
+            const { renderer, scene } = this.game
+            renderer.preRender()
+            scene.render(renderer)
+            renderer.postRender()
+          } })
+        } catch (error) { reject(error) }
+      }
+    }
+    new Phaser.Game({
+      parent: host, type: Phaser.AUTO, width: 360, height: 480, scene: Cavern,
+      input: { keyboard: false, mouse: false, touch: false, gamepad: false },
+      audio: { noAudio: true }, backgroundColor: '#182929', banner: false
+    })
+  })
+}
+
+export function makeChart(canvas: HTMLCanvasElement) {
+  const context = canvas.getContext('2d')!
+  const { rows, tileSize, origin } = verge
+  const explored = new Set<number>()
+  let lastKey = ''
+  return {
+    reset() { explored.clear(); lastKey = '' },
+    draw(state: DiveSnapshot) {
+      const col = Math.floor(state.hook.x / tileSize), row = Math.floor(state.hook.y / tileSize)
+      const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length].join('/')
+      if (key === lastKey) return
+      lastKey = key
+      const cols = rows[0].length
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (rows[row + dy]?.[col + dx] === '.') explored.add((row + dy) * cols + col + dx)
+      }
+      const { width, height } = canvas
+      const discovered = [...explored]
+      const xs = discovered.map(id => id % cols), ys = discovered.map(id => Math.floor(id / cols))
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys)
+      const unit = Math.min(30, width / (maxX - minX + 3), height / (maxY - minY + 3))
+      const left = (width - (minX + maxX + 1) * unit) / 2
+      const top = (height - (minY + maxY + 1) * unit) / 2
+      const project = (p: Point) => ({ x: left + p.x * unit / tileSize, y: top + p.y * unit / tileSize })
+      context.clearRect(0, 0, width, height)
+      context.fillStyle = '#45574e'
+      for (const id of explored) context.fillRect(left + (id % cols) * unit, top + Math.floor(id / cols) * unit, unit + .3, unit + .3)
+      context.strokeStyle = '#c99763'
+      context.lineWidth = 2
+      context.beginPath()
+      state.route.forEach((point, i) => {
+        const p = project(point)
+        if (i === 0) context.moveTo(p.x, p.y)
+        else context.lineTo(p.x, p.y)
+      })
+      context.stroke()
+      const home = project(origin), hook = project(state.hook)
+      context.fillStyle = '#f0dfad'
+      context.fillRect(home.x - 3, home.y - 3, 6, 6)
+      context.beginPath()
+      context.strokeStyle = '#a6e3cf'
+      context.arc(hook.x, hook.y, 4.5, 0, Math.PI * 2)
+      context.stroke()
+    }
+  }
+}
+
+// Interpolation is cosmetic and never feeds positions back to the simulation.
+export function interpolateDive(before: DiveSnapshot, now: DiveSnapshot, fraction: number): DiveSnapshot {
+  if (before.phase !== now.phase || before.tick + 1 !== now.tick) return now
+  const blend = (a: Point, b: Point) => ({
+    x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction
+  })
+  // A turn can add or retract a corner. Keep the domain polyline on those frames.
+  const sameCorners = before.route.length === now.route.length &&
+    now.route.slice(0, -1).every((p, i) => p.x === before.route[i].x && p.y === before.route[i].y)
+  const hook = sameCorners ? blend(before.hook, now.hook) : now.hook
+  return { ...now, hook, route: [...now.route.slice(0, -1), hook], targets: now.targets.map((t, i) =>
+    ({ ...t, ...blend(before.targets[i], t) })) }
+}

@@ -1,0 +1,246 @@
+import { canOccupy, clearance, clearSegment, moveHook, verge } from './cavern.js'
+import { firstContact, ticksPerSecond, type Point, type Species, type Threat } from './domain.js'
+import { between, distance, extendRoute, hookRadius, retractRoute, type ChainRoute } from './dive-route.js'
+
+export type DiveCommand =
+  | { tick: number, type: 'steer', x: number, y: number }
+  | { tick: number, type: 'swing', x: number }
+  | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' }
+type Terminal = 'deflected' | 'aborted' | 'escaped' | 'broken' | 'hauled'
+export type DivePhase = 'steering' | 'latched' | 'reeling' | Terminal
+export type DiveTarget = Point & { id: string, species: Species, radius: number }
+export type DiveEvent = { tick: number, type: Terminal | 'grazed' | 'latched' | 'reel-started' | 'reel-stopped' | 'stressed', targetId?: string }
+export type DiveSnapshot = {
+  tick: number, phase: DivePhase, hook: Point, velocity: Point, targets: DiveTarget[],
+  route: Point[], length: number, reach: number, integrity: number,
+  contact: { targetId: string, tick: number } | null,
+  capture: { resistance: number, maxResistance: number, tension: number, swing: number, scraping: boolean, snagged: boolean } | null,
+  threat: Threat | null,
+}
+
+const baseRig = {
+  reach: 1500, reelSpeed: 98, hookPower: 16, tensionLoad: 13, reliefRate: 46,
+  safeTension: 78, wearCoefficient: 0.65, penetration: 1, escapeSpeed: 0,
+}
+export type DiveTuning = Partial<typeof baseRig>
+const traits = {
+  wisp: { mass: 1, resistance: 80, armor: 1 },
+  gutfin: { mass: 1.5, resistance: 95, armor: 1 },
+  shardback: { mass: 2, resistance: 100, armor: 2 },
+  'chain-eater': { mass: 2, resistance: 110, armor: 1 },
+} as const
+const topSpeed = 195
+const latchAllowance = hookRadius + 4
+const dt = 1 / ticksPerSecond
+
+function targetsAt(seed: number, tick: number): DiveTarget[] {
+  return verge.creatures.map((spawn, index) => {
+    const period = 132 + index * 32
+    const cycle = ((seed + tick + index * 37) % period) / period
+    const drift = (4 * Math.abs(cycle - 0.5) - 1) * (9 + index)
+    const p = { x: spawn.x + drift, y: spawn.y }
+    return { ...spawn, ...(canOccupy(p, hookRadius) ? p : {}) }
+  })
+}
+
+function sweptContact(a: Point, b: Point, before: DiveTarget[], after: DiveTarget[]) {
+  let earliest: { target: DiveTarget, hook: Point, fraction: number, grazed: boolean } | null = null
+  for (let i = 0; i < after.length; i++) {
+    const target = after[i], previous = before[i]
+    const body = { ...target, ...traits[target.species], radius: target.radius + latchAllowance }
+    const hit = firstContact(a, b, [{ ...body, x: previous.x, y: previous.y }], [body])
+    if (!hit || (earliest && (hit.fraction > earliest.fraction ||
+        (hit.fraction === earliest.fraction && target.id >= earliest.target.id)))) continue
+    const hook = between(a, b, hit.fraction), center = between(previous, target, hit.fraction)
+    if (!clearSegment(hook, center, 0)) continue
+    // A shallow angle of incidence identifies contact along the outer edge,
+    // including when the target's drift is what brought it onto the hook.
+    const dx = b.x - a.x - (target.x - previous.x), dy = b.y - a.y - (target.y - previous.y)
+    const speed = Math.hypot(dx, dy)
+    const impactOffset = speed > 0 ? Math.abs((a.x - previous.x) * dy - (a.y - previous.y) * dx) / speed : distance(a, center)
+    earliest = { target, hook, fraction: hit.fraction, grazed: impactOffset >= target.radius }
+  }
+  return earliest
+}
+
+function validateCommand(command: DiveCommand, tick: number): DiveCommand {
+  if (!command || !Number.isSafeInteger(command.tick) || command.tick <= tick) throw new RangeError('Dive input must name a future tick')
+  const axis = (v: number) => Number.isFinite(v) && Math.abs(v) <= 1
+  switch (command.type) {
+    case 'steer':
+      if (axis(command.x) && axis(command.y)) return { type: command.type, tick: command.tick, x: command.x, y: command.y }
+      break
+    case 'swing':
+      if (axis(command.x)) return { type: command.type, tick: command.tick, x: command.x }
+      break
+    case 'reel-start': case 'reel-stop': case 'abort': return { type: command.type, tick: command.tick }
+  }
+  throw new RangeError('Invalid dive command or control axis')
+}
+
+export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [], tuning: DiveTuning = {}) {
+  if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid dive seed')
+  if (!tuning || typeof tuning !== 'object' || Array.isArray(tuning)) throw new RangeError('Invalid dive tuning')
+  for (const [key, value] of Object.entries(tuning)) {
+    if (!Object.hasOwn(baseRig, key) || !Number.isFinite(value) || value < 0 ||
+        (key === 'reach' && value === 0) || (key === 'safeTension' && value > 100)) throw new RangeError('Invalid dive tuning: ' + key)
+  }
+  const rig = { ...baseRig, ...tuning }
+  let tick = 0, accumulated = 0, integrity = 100
+  let phase: DivePhase = 'steering', terminal = false
+  let route: ChainRoute = { points: [{ ...verge.origin }], length: 0 }
+  let steer = { x: 0, y: 0 }, velocity = { x: 0, y: 0 }, swingInput = 0
+  let targets = targetsAt(seed, tick), catchIndex = -1
+  let contact: DiveSnapshot['contact'] = null, capture: DiveSnapshot['capture'] = null, threat: Threat | null = null
+  let nextAttack = 0, bossPhase: 1 | 2 = 1
+  let latchOffset = { x: 0, y: 0 }, latchLength = 0
+  const byTick = new Map<number, DiveCommand[]>(), history: DiveCommand[] = [], events: DiveEvent[] = []
+
+  const hook = () => route.points.at(-1)!
+  function enqueue(input: DiveCommand) {
+    const cmd = validateCommand(input, tick)
+    const batch = byTick.get(cmd.tick) ?? []
+    batch.push(cmd)
+    byTick.set(cmd.tick, batch)
+    history.push(cmd)
+  }
+  if (!Array.isArray(commands)) throw new RangeError('Expected a dive recording command list')
+  for (const cmd of commands) enqueue(cmd)
+
+  function emit(type: DiveEvent['type'], targetId = contact?.targetId) {
+    events.push(targetId ? { type, tick, targetId } : { type, tick })
+  }
+  function finish(outcome: Terminal, targetId = contact?.targetId) {
+    phase = outcome
+    terminal = true
+    velocity = { x: 0, y: 0 }
+    threat = null
+    emit(outcome, targetId)
+  }
+  function steerHook(before: DiveTarget[]) {
+    const magnitude = Math.hypot(steer.x, steer.y)
+    const scale = topSpeed / Math.max(1, magnitude)
+    const desired = { x: steer.x * scale, y: steer.y * scale }
+    const change = distance(velocity, desired)
+    if (change > 0) velocity = between(velocity, desired, Math.min(1, (magnitude ? 960 : 1250) * dt / change))
+    const start = hook()
+    const end = moveHook(start, { x: velocity.x * dt, y: velocity.y * dt })
+    const proposed = extendRoute(route, end, rig.reach).route
+    const tip = proposed.points.at(-1)!
+    const hit = sweptContact(start, tip, before, targets)
+    if (!hit) {
+      route = proposed
+      velocity = { x: (tip.x - start.x) / dt, y: (tip.y - start.y) / dt }
+      return
+    }
+    route = extendRoute(route, hit.hook, rig.reach).route
+    const target = hit.target, stats = traits[target.species]
+    if (hit.grazed) emit('grazed', target.id)
+    if (stats.armor > rig.penetration) return finish('deflected', target.id)
+    catchIndex = targets.indexOf(target)
+    latchLength = route.length
+    latchOffset = { x: target.x - hook().x, y: target.y - hook().y }
+    steer = velocity = { x: 0, y: 0 }
+    phase = 'latched'
+    contact = { targetId: target.id, tick }
+    capture = { resistance: stats.resistance, maxResistance: stats.resistance, tension: 0, swing: 0, scraping: false, snagged: false }
+    nextAttack = tick + 60 + 29
+    emit('latched')
+  }
+
+  function updateThreat(species: Species) {
+    if (!capture || (species !== 'gutfin' && species !== 'chain-eater')) return
+    const boss = species === 'chain-eater'
+    if (boss && bossPhase === 1 && capture.resistance <= capture.maxResistance / 2) {
+      bossPhase = 2
+      if (tick < nextAttack - 29) nextAttack = Math.max(tick + 29, nextAttack - 30)
+    }
+    if (tick >= nextAttack + 35) nextAttack = tick + (bossPhase === 2 ? 30 : 60) + 29
+    if (tick >= nextAttack) threat = { stage: 'active', label: boss ? 'Biting the chain' : 'Thrashing', bossPhase }
+    else if (tick >= nextAttack - 29) threat = { stage: 'warning', label: boss ? 'Bite incoming · Release' : 'Fins flaring · Release', bossPhase }
+    else threat = null
+  }
+  function outward() {
+    const tip = hook(), prev = route.points.at(-2)
+    if (!prev) return { x: 0, y: 1 }
+    const length = distance(prev, tip)
+    return { x: (tip.x - prev.x) / length, y: (tip.y - prev.y) / length }
+  }
+  function loadCenter(radius: number, swing: number) {
+    const tangent = outward(), offset = Math.min(1, route.length / Math.max(1, latchLength))
+    const sideways = swing * radius * 0.7 * Math.min(1, route.length / radius)
+    return moveHook(hook(), {
+      x: latchOffset.x * offset - tangent.y * sideways,
+      y: latchOffset.y * offset + tangent.x * sideways,
+    }, hookRadius)
+  }
+  function pull() {
+    if (!capture) return
+    const body = targets[catchIndex], mass = traits[body.species].mass
+    const reeling = phase === 'reeling', previousStrain = capture.tension
+    capture.swing += Math.max(-0.16, Math.min(0.16, (reeling ? swingInput : 0) - capture.swing))
+    const space = clearance(loadCenter(body.radius, capture.swing))
+    capture.scraping = route.length > 0 && space < body.radius + 3
+    capture.snagged = capture.scraping && space < body.radius * 0.85
+    let escaped = false
+    updateThreat(body.species)
+    const surge = threat?.stage === 'active'
+    if (reeling) {
+      const drag = capture.snagged ? 0.42 : capture.scraping ? 0.72 : 1
+      route = retractRoute(route, rig.reelSpeed * drag * dt / mass)
+      const remaining = capture.resistance - rig.hookPower * dt / mass
+      capture.resistance = remaining < 1e-9 ? 0 : remaining
+      const load = rig.tensionLoad * mass + (capture.scraping ? 17 : 0) + (surge ? 95 : 0)
+      capture.tension = Math.min(100, capture.tension + load * dt)
+      if (surge && body.species === 'chain-eater') integrity = Math.max(0, integrity - 0.6)
+    } else {
+      capture.tension = Math.max(0, capture.tension - rig.reliefRate * dt)
+      const drift = rig.escapeSpeed + (surge && body.species === 'gutfin' ? 6 : 0)
+      if (drift > 0) {
+        const dir = outward(), end = moveHook(hook(), { x: dir.x * drift * dt, y: dir.y * drift * dt })
+        const extension = extendRoute(route, end, rig.reach)
+        route = extension.route
+        escaped = extension.atReach
+      }
+    }
+    const wear = Math.max(0, capture.tension - rig.safeTension) * rig.wearCoefficient * dt
+    integrity = Math.max(0, integrity - wear)
+    Object.assign(body, loadCenter(body.radius, capture.swing))
+    if (previousStrain < 100 && capture.tension === 100) emit('stressed')
+    if (integrity === 0) finish('broken')
+    else if (escaped) finish('escaped')
+    else if (route.length === 0 && capture.resistance === 0) finish('hauled')
+  }
+
+  function step() {
+    tick++
+    const inputs = byTick.get(tick) ?? []
+    byTick.delete(tick)
+    if (inputs.some(cmd => cmd.type === 'abort')) return finish('aborted')
+    for (const cmd of inputs) {
+      if (cmd.type === 'steer' && phase === 'steering') steer = { x: cmd.x, y: cmd.y }
+      if (cmd.type === 'reel-start' && phase === 'latched') { phase = 'reeling'; emit('reel-started') }
+      if (cmd.type === 'reel-stop' && phase === 'reeling') { phase = 'latched'; swingInput = 0; emit('reel-stopped') }
+      if (cmd.type === 'swing' && phase === 'reeling') swingInput = cmd.x
+    }
+    const before = targets
+    targets = targetsAt(seed, tick)
+    if (phase === 'steering') steerHook(before)
+    else pull()
+  }
+  function snapshot(): DiveSnapshot {
+    return {
+      tick, phase, hook: { ...hook() }, velocity: { ...velocity }, route: route.points.map(p => ({ ...p })),
+      length: route.length, reach: rig.reach, integrity, targets: targets.map(t => ({ ...t })),
+      contact: contact && { ...contact }, capture: capture && { ...capture }, threat: threat && { ...threat },
+    }
+  }
+  function advance(ms: number) {
+    if (!Number.isFinite(ms) || ms < 0) throw new RangeError('Frame duration must be finite and nonnegative')
+    accumulated += ms * ticksPerSecond
+    while (accumulated >= 1000 && !terminal) { step(); accumulated -= 1000 }
+    if (terminal) accumulated = 0
+    return snapshot()
+  }
+  return { snapshot, advance, enqueue, events: () => events.map(e => ({ ...e })), commands: () => history.map(c => ({ ...c })) }
+}

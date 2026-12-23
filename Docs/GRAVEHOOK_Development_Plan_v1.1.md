@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P0 is complete. P1.4 passed on Mac and iPhone for the cast-and-reel toy. P2.3 connects the workshop to the next contract. **Next ticket:** P2.4, then the new phase S, which replaces casting with steering. The handoff at the end records the checks. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P0 is complete. P1.4 passed on Mac and iPhone for the cast-and-reel toy. P2.4 is tagged. S1 and S2 pass in the domain; the S3 Phaser dive is playable. **Current gate:** S4 steering feel and the S3 physical-device scrolling check. The handoff at the end records the checks. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision came when the developer hauled a creature, understood why the chain nearly broke, and chose to cast again. P1.4 records it. The second comes at the end of phase S, when someone steers down, drags a catch home along the way they came, and chooses to dive again by a different route. The third comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after all three decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -56,7 +56,7 @@ This table comes from the handoff records at the end of this plan. The code was 
 |---|---|---|---|
 | P0 · Project foundation | A repeatable build with a headless domain and a visible browser scene | GDD and team starter | Fresh checkout/build, smoke test, replay fixture, device matrix |
 | P1 · Extraction toy (passed) | Cast, latch, relieve strain and haul a creature with a stationary rig | P0 | Repeated voluntary play with minimal loot, input and simulation checks |
-| P2 · Banked contract (P2.4 next) | Start a contract, earn a part, equip it, return stronger, close and reopen | P1 feel gate | Persistent player journey including interrupted writes, failure and repeat |
+| P2 · Banked contract (baseline accepted) | Start a contract, earn a part, equip it, return stronger, close and reopen | P1 feel gate | Persistent player journey including interrupted writes, failure and repeat |
 | S · Steering and travel (new) | Steer down through connected caverns, drag the catch home along the route, then ride down to a depth already reached | P2.4 baseline | Deterministic steering and chain route, developer feel check, fresh players choosing a second dive |
 | P3 · Full vertical slice | A 30–60 minute Fractured Verge region with a boss, builds and a chase | S | Content inventory, 10–15 minute observed route, three viable builds |
 | P4 · Validation and production decision | A tested slice, costed content plan and desktop packaging proof | P3 | Recorded playtests, measured asset throughput and go/rework/rescope decision |
@@ -117,7 +117,7 @@ P0 to P2 settled the first version of these contracts. Phase S extends them for 
 
 ## P2 · One bankable contract — prove the complete loop (GDD §§3, 5–7, 14)
 
-**P2.1 to P2.3 are complete, and P2.4 is next.** Finish it before steering work starts. Rewards, saves and equipment all carry over, so this is the baseline that phase S must not break.
+**P2.1 to P2.4 are complete.** The last cast-and-reel build is tagged below. Rewards, saves and equipment all carry over, so this is the baseline that phase S must not break.
 
 1. **P2.1 Contract state and profile (gameplay + storage worker).** Implement fresh profile, preview, start, objectives, per-capture checkpoint, results and free repeat. Freeze loadout per attempt. Store schema-validated local saves, last-good backup and persistent settings. Run a three-target contract: haul one, break on two, retreat, reload, repeat. The first haul remains exactly once; unresolved work yields nothing. Simulate failed writes, missing definitions and interrupted transitions; recovery explains what was restored.
 2. **P2.2 Reward and equipment (gameplay).** Stable item instances reference typed base definitions. Resolve guaranteed specimen/material and XP, weighted base, rarity, legal non-conflicting affixes and eligible unique substitution. Record provenance and rolled values. Include deterministic first useful part and boss token. Equipping moves one instance and changes derived stats. Reopen the reward view and confirm it neither rerolls nor pays again.
@@ -354,10 +354,28 @@ Banking a haul opens the surface breach. **Inspect reward** opens the new item a
 
 ### v1.1 implementation handoff
 
-The [source audit and migration checklist](Mechanics_Migration.md) maps the revised mechanics to the current modules and gates. The primary records delegated product and tuning choices in [AgentDecisions.md](../AgentDecisions.md). P2.4 is in progress. Preserve its tag and migration fixtures before replacing the casting model. The developer’s S0 steering observations are still open.
+The [source audit and migration checklist](Mechanics_Migration.md) maps the revised mechanics to the current modules and gates. The primary records delegated product and tuning choices in [AgentDecisions.md](../AgentDecisions.md). P2.4 is preserved at the local baseline tag with migration fixtures. The developer’s S0 steering observations are still open.
 
 ### P2.4 · Cast baseline for migration
 
 The local baseline tag is `p2.4-cast-and-reel`. The [before save](Fixtures/p24-before.json) is mid-survey with one stored Quickspool, 10 XP and one filament. The [after save](Fixtures/p24-after.json) includes a completed repeat, four parts, the original winch equipped, 78 XP, two filaments, three teeth, two scales and one token. S5 must open both saves with those balances.
 
 The contract check forks the same Chain-Eater checkpoint (seed 43), compares the full restarted trace and measures 3.2 versus 4.8 units after 30 held ticks. The repeat starts at seed 31415. Pausing freezes the whole snapshot; aborting releases the target before a gear change. Redelivering a settled attempt, an interrupted write and retry all preserve one award per successful haul. The outstanding physical iPhone journey checks carry to S4.
+
+### S4 playtest instructions
+
+Open the main game on Mac and on iPhone over the same Wi-Fi. Start at the winch in the Fractured Verge. On Mac use the arrow keys, lift after contact, then hold Space. On iPhone drag in the cavern, lift after contact, then press again to reel. Slide sideways while holding to swing. The visible-creature guide is also available.
+
+For each device, record which route you took, where the chain bent, whether bringing the catch home made sense, any missed or unintended input, and whether you chose another dive without a reward. Save the trace at the end of the dive. The trace includes the seed, equipped practice rig, commands, events and final snapshot. It also records animation-frame count, elapsed time, longest frame and frames over 34 ms during active steering so phone performance can be checked from the same file. Run `npm run replay -- /path/to/trace.json` to reproduce the dive. Keep the physical-device results open until the player reports them.
+
+### S1–S3 · First steerable Verge
+
+Open `/` for the rewardless dive. The fork wraps around a masonry island, rejoins above a narrow throat, and opens into the Chain-Eater room. One scale serves steering, remaining chain and return travel (ten world units per metre). Gear at the winch offers the existing three pairs of practice parts. The original workshop remains on its existing storage origin at `/?mode=contract` during the S4 feel check.
+
+**Domain evidence.** Seven versioned recordings check the first haul, graze, deflection, escape, manual release, left fork and deep room at 30 and 60 fps. Seed 42 latches the Wisp at tick 37 and reaches home at tick 187. The route test exercised 29,978 swept moves; the longest stored chain had nine points against a cap of 96. Tests also hauled and released every size, cleared a snag by swinging and checked a finishing-tick break.
+
+**Browser evidence.** Desktop keyboard and 390×844 touch input each steered into the first fork, latched, swung the Wisp and hauled it. The downloaded browser traces reproduced their full events and terminal snapshots at both frame rates. Canceling a touch braked the hook to a stop. Separate checks exercised guided travel, chart discovery, pause, loadout selection and asset-load recovery. A 55-frame local headless Chromium scrolling sample recorded a 16.7 ms median and 95th percentile. Timing on the player’s Mac browser and physical iPhone remains to be measured.
+
+**Boss tuning.** The first hardware candidate uses mass 2.0. On the deep route, a scripted swing and timed release hauled it in 43.8 seconds, while uninterrupted holding broke the chain in 7.6 seconds. Compare this with the starting prototype reference of 26–29 seconds in the player test.
+
+**Resume.** The next dependency is the S4 rewardless playtest described above. Use its observations to tune controls and sightlines. S5 then moves the two tagged save profiles onto the shared-map dive and checks balances and interruption points. S6 introduces the first reachable mooring and the Bell after that gate.

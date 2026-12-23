@@ -16,14 +16,17 @@ Return a short handoff with the result, changed paths or evidence, checks actual
 
 Use `Docs/GRAVEHOOK_Game_Design_Document_v1.1.md` and `Docs/GRAVEHOOK_Development_Plan_v1.1.md`. The code audit is in `Docs/Mechanics_Migration.md`. Log autonomous project choices in `AgentDecisions.md` and proceed. The primary owns these shared records and milestone gates. Gameplay owns deterministic steering, obstacles and chain geometry. UI/renderer owners consume world-space snapshots and emit tick-stamped commands. Verify independently at 30 and 60 fps and on portrait input. Keep human playtest evidence separate from automated checks.
 
-## Gravehook checkpoint
+## Build and verification
 
-Use the repository root containing package.json and Docs/GRAVEHOOK_Development_Plan_v1.1.md. Node.js 22+ and npm are required. On a fresh checkout run `npm ci` and `npx playwright install chromium`.
+Use the repository root with package.json. Install Node.js 22+, run `npm ci` and `npx playwright install chromium` on a fresh checkout.
 
-- `npm start` builds the browser scene and serves it at http://127.0.0.1:4173/.
-- `npm run build` compiles the TypeScript project and copies the site assets into dist/.
-- `npm test` builds and runs the domain tests. `npm run replay` prints the headless trace.
-- `npm run check` builds, tests, compares 30/60 fps replays and drives the Replay cast button in desktop and portrait Chromium viewports. It needs loopback access and a local Playwright Chromium installation.
+- `npm start` builds and serves the Phaser cavern dive at http://127.0.0.1:4173/.
+- `npm run build` compiles TypeScript, checks replay fixtures and packages the site in dist/.
+- `npm test` runs the domain and profile tests. `npm run replay` checks the steering recordings at 30 and 60 fps.
+- `npm run check` verifies the integrated browser dive, checkpoint store and banked workshop journey. Chromium and local loopback are required.
+- `npm run check:cast` runs the historical renderer/recording comparison while the cast workshop remains available. Use Git tag `p2.4-cast-and-reel` to reproduce the exact migration baseline. Preserve the two P2.4 saves under `Docs/Fixtures/` for S5.
+
+## Historical cast checkpoints
 
 The first contact checkpoint is fixture verge-first-cast v1, seed 42, cast on tick 1 toward (180, 500). Both scene and replay must latch wisp-shallow at tick 12 and return identical terminal snapshots. src/domain.ts owns contact selection. src/run.ts consumes elapsed time at 30 simulation ticks/second. src/scene.ts reads snapshots and emits world-space commands. The development plan records the milestone, outstanding checks and next owner.
 

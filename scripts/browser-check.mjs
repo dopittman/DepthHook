@@ -36,7 +36,7 @@ async function checkSchedules(browser, baseURL) {
   assert.ok(fixture.expectedEvents?.length, 'Replay fixture must declare expected events');
   const page = await browser.newPage({ viewport: desktop });
   try {
-    await page.goto(baseURL);
+    await page.goto(baseURL + "/cast.html");
     await page.waitForFunction(() => window.gravehookSnapshot?.phase === 'ready');
     assert.equal(await page.locator('#renderer').inputValue(), 'phaser');
     for (const [recording, control] of [[fixture, 'replay'], [reelFixture, 'replay-reel']]) {
@@ -193,7 +193,7 @@ async function exercise(browser, baseURL, renderer, touch) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    const path = renderer === 'phaser' && !touch ? '/' : '/?renderer=' + renderer;
+    const path = renderer === 'phaser' && !touch ? '/cast.html' : '/cast.html?renderer=' + renderer;
     await page.goto(baseURL + path);
     await page.waitForFunction(() => window.gravehookSnapshot?.phase === 'ready');
     const vendors = await page.evaluate(() => performance.getEntriesByType('resource')

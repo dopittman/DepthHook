@@ -1,0 +1,66 @@
+* { box-sizing: border-box }
+:root { color-scheme:dark; font: 15px/1.45 system-ui,sans-serif; color:#e9e6d6; background:#151b19; --brass:#e4b073; --muted:#b9beb0; --edge:#485449 }
+body { margin:0; min-height:100vh; background:radial-gradient(ellipse at 26% 15%,#34403860,transparent 70%) }
+main { max-width:1040px; margin:auto; padding: clamp(12px,3vw,32px) max(14px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left)) }
+header { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--edge); margin-bottom:20px; padding:0 0 11px }
+h1,h2,summary,.guide>label { font-family:Georgia,serif; font-weight:400 }
+h1 { font-size:clamp(36px,5vw,56px); letter-spacing:-.065em; line-height:1; margin:0 }
+a { color:var(--muted); text-underline-offset:4px; padding:10px 0 }
+.station { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(240px,1fr); gap:clamp(18px,4vw,52px); align-items:start }
+.instrument { border:1px solid #65705c; background:#192620; box-shadow:0 6px 24px #0003 }
+.readout,.status { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px }
+.readout { border-bottom:1px solid var(--edge) }
+h2 { font-size:20px; margin:0 }
+#dive-depth,.status,.gauges,figcaption { font-family:ui-monospace,monospace; font-variant-numeric:tabular-nums }
+#dive-depth { color:var(--brass) }
+#dive-stage { width:100%; height:clamp(285px,53svh,600px); overflow:hidden; position:relative; touch-action:none; user-select:none; -webkit-user-select:none; cursor:crosshair; background:#182829 }
+#dive-stage canvas { display:block; width:100%; height:100%; pointer-events:none }
+.status { min-height:32px; font-size:12px; border-top:1px solid var(--edge); color:var(--muted) }
+#dive-phase { color:#eee3c3; text-align:right }
+.gauges { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:14px 0 12px; gap:8px }
+dt,figcaption { font-size:11px; color:var(--muted) }
+dd { margin:0; font-size:16px }
+button,select { border:1px solid #667261; border-radius:3px; min-height:44px; color:inherit; background:#28332d; font:inherit; padding:6px 12px; cursor:pointer }
+button:hover:enabled,select:hover:enabled { border-color:#dfcca7 }
+button:disabled,select:disabled { opacity:.55; cursor:default }
+button.primary { background:#d5a56c; color:#221e15; border-color:#e7bb8a; font-weight:650 }
+.controls { display:grid; grid-template-columns:1.6fr 1fr 1fr; gap:6px }
+#dive-reel { touch-action:none; user-select:none; -webkit-user-select:none }
+.notice { margin:8px 0; min-height:1.5em; color:#e6d3ad }
+:focus-visible { outline:3px solid #f3ca87; outline-offset:2px }
+#dive-stage:focus-visible { outline-offset:-3px; z-index:1 }
+aside { display:grid; gap:18px }
+summary,.guide>label { display:block; font-size:23px; letter-spacing:-.025em }
+summary { cursor:pointer; padding:4px 0; list-style:none }
+summary::after { content:'+'; float:right; font:18px ui-monospace,monospace; color:var(--muted); margin:7px }
+details[open]>summary::after { content:'−' }
+figure { margin:8px 0 0; padding:6px; border:1px solid var(--edge); background:#192320 }
+#dive-map { display:block; width:100%; height:auto; max-height:210px }
+figcaption { display:flex; justify-content:center; gap:14px; padding:4px; align-items:center }
+figcaption i { display:inline-block; margin-right:5px; vertical-align:middle }
+.winch { background:#f0dfad; width:7px; height:7px }
+.line { width:15px; height:2px; background:#c99763 }
+.hook { border:2px solid #a6e3cf; border-radius:50%; width:9px; height:9px }
+.pair { display:flex; gap:6px; margin-top:8px }
+.pair select { min-width:0; flex:1 }
+.settings { border-block:1px solid var(--edge); padding:8px 0 }
+.settings summary { font:inherit }
+.settings p { color:var(--muted) }
+.settings label { display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer }
+input { accent-color:var(--brass); width:19px; height:19px }
+#dive-trace { justify-self:start }
+@media(max-width:680px) {
+  main { padding-top:max(10px,env(safe-area-inset-top)) }
+  header { margin-bottom:10px; padding-bottom:7px }
+  .station { display:block }
+  #dive-stage { height:clamp(245px,48svh,500px) }
+  aside { margin-top:12px; gap:10px }
+  .guide { grid-row:1 }
+  .guide>label,summary { font-size:19px }
+  .gauges { margin:9px 0 }
+  .notice { font-size:14px }
+}
+#dive-parts { margin:8px 0 0; border:1px solid var(--edge); padding:10px }
+#dive-parts legend { color:var(--muted) }
+#dive-parts label { justify-content:space-between }
+#dive-parts p,#dive-fit-hint { margin:4px 0 10px; font-size:13px }
