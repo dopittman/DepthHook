@@ -55,6 +55,10 @@ function readPractice() {
   }
   return practiceEncounter(id, rig);
 }
+function readSavedRig(savedRig: PracticeRig) {
+  for (const { slot, select } of slots) select.value = savedRig[slot];
+  return readPractice();
+}
 let tuning = readPractice();
 let activeSeed = fixture.seed;
 let activeEncounter: EncounterTuning = {};
@@ -63,6 +67,7 @@ let stopFrames: (() => void) | undefined;
 let commandsInUse: GameCommand[] = [];
 let playingRecording = false;
 let castPointer: number | null = null;
+let focusReelOnLatch = false;
 let reelInput: number | string | null = null;
 const selector = document.querySelector<HTMLSelectElement>('#renderer')!;
 const route = new URLSearchParams(location.search);
@@ -143,12 +148,17 @@ function advance(elapsedMs: number) {
     playingRecording = false;
   }
   render(state);
+  if (focusReelOnLatch && (state.phase === 'latched' || state.phase === 'reeling')) {
+    focusReelOnLatch = false;
+    if (document.activeElement === document.body || document.activeElement === cast) reel.focus();
+  }
   contract?.settle(state);
   return active;
 }
 
 function start(seed: number, commands: readonly GameCommand[], recording = false, encounter: EncounterTuning = tuning) {
   stopFrames?.();
+  focusReelOnLatch = false;
   castPointer = null;
   reelInput = null;
   commandsInUse = [...commands];
@@ -178,10 +188,11 @@ practice.addEventListener('change', () => {
   tuning = readPractice();
   start(fixture.seed, []);
 });
-cast.addEventListener('click', () => {
+cast.addEventListener('click', event => {
   const target = initialTargets.find(target => target.id === aimTarget.value);
   if (target && canCast(state)) {
     start(contractMode ? activeSeed : fixture.seed, [{ tick: 1, type: 'cast', aim: { x: target.x, y: target.y } }]);
+    focusReelOnLatch = contractMode && event.detail === 0;
   }
 });
 
@@ -294,10 +305,13 @@ if (contractMode) {
   contract = mountContract({
     rig: () => ({ ...rig }),
     atSurface: () => (state.phase === 'ready' && !commandsInUse.length) || isTerminal(state.phase),
+    restoreRig(savedRig) {
+      tuning = readSavedRig(savedRig);
+      start(fixture.seed, []);
+    },
     prepare(species, frozenRig, seed, encounter) {
       hunt.value = species;
-      for (const { slot, select } of slots) select.value = frozenRig[slot];
-      readPractice();
+      readSavedRig(frozenRig);
       tuning = encounter;
       start(seed, []);
     },

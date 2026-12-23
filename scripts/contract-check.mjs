@@ -12,13 +12,21 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   const action = page.locator('#contract-action');
   const cast = page.getByTestId('cast');
+  const at = (on, view) => on.locator(`#contract-panel[data-view="${view}"]:has(#contract-action:enabled)`).waitFor();
+  const reviewNext = async on => {
+    await at(on, 'workshop');
+    await on.locator('#contract-action').click();
+    await at(on, 'preview');
+    await on.locator('#contract-action').click();
+  };
   const ready = () => page.waitForFunction(() => !document.querySelector('[data-testid="cast"]').disabled);
   const saved = text => page.waitForFunction(text => document.querySelector('#contract-notice').textContent.includes(text), text);
   const profile = () => page.evaluate(async () => (await (await import('./profile-store.js')).createProfileStore().load()).profile);
   await page.goto('http://127.0.0.1:' + server.address().port + '/?mode=contract');
+  await at(page, 'workshop');
   await page.getByTestId('reel-toggle').check();
   await saved('Settings saved');
-  await action.click();
+  await reviewNext(page);
   await ready();
   const first = await profile();
   assert.equal(first.contract.stage, 0);
@@ -58,13 +66,13 @@ try {
   const controlContext = await browser.newContext({ storageState: await page.context().storageState({ indexedDB: true }) });
   const control = await controlContext.newPage();
   await control.goto(page.url());
-  await control.getByRole('button', { name: 'Prepare next cast' }).click();
+  await reviewNext(control);
   await control.waitForFunction(() => !document.querySelector('[data-testid="cast"]').disabled);
   const baseline = await play(control.getByTestId('cast'), { respond: false, expected: 'broken' });
   await controlContext.close();
 
   await page.reload();
-  await page.getByRole('button', { name: 'Prepare next cast' }).waitFor();
+  await at(page, 'workshop');
   const gear = page.locator('#gear-panel');
   if (!(await gear.evaluate(el => el.open))) await gear.locator('summary').click();
   assert.ok((await page.locator('#gear-description').innerText()).includes('reel speed'));
@@ -74,9 +82,9 @@ try {
   assert.deepEqual(equipped.equipped, { winch: prize.item.id });
   assert.deepEqual(equipped.rewards, checkpoint.rewards);
   await page.reload();
-  await page.getByRole('button', { name: 'Prepare next cast' }).waitFor();
+  await at(page, 'workshop');
   assert.deepEqual(await profile(), equipped);
-  await action.click();
+  await reviewNext(page);
   await ready();
   assert.equal((await profile()).contract.seed, checkpoint.contract.seed);
   const upgraded = await play(cast, { respond: false, expected: 'broken' });
@@ -91,7 +99,11 @@ try {
   assert.equal(newPull.resistance, originalPull.resistance);
   assert.equal(newPull.tension, originalPull.tension);
   console.log('Same Chain-Eater, one second held: pulled 3.2 units with starter rig, 4.8 with equipped Quickspool.');
-  await saved('Cast ended');
+  await at(page, 'failure');
+  assert.match(await page.locator('#contract-panel').innerText(), /chain broke|chain broken|chain snapped|integrity/i);
+  const retained = page.locator('#contract-retained');
+  assert.ok(await retained.isVisible());
+  assert.match(await retained.innerText(), /1 banked part.*10 XP.*Wisp filament/i);
   const failed = await profile();
   assert.deepEqual(failed.banked, checkpoint.banked);
   assert.deepEqual(failed.rewards, checkpoint.rewards);
@@ -102,7 +114,7 @@ try {
   await saved('Retreated');
   assert.deepEqual((await profile()).banked, checkpoint.banked);
   await page.selectOption('#hook', 'piercing-hook');
-  await action.click();
+  await reviewNext(page);
   await ready();
   const repeat = await profile();
   assert.notEqual(repeat.contract.initialSeed, first.contract.initialSeed);
@@ -113,7 +125,13 @@ try {
     const actual = await play(cast, { respond: true, expected: 'hauled' });
     assert.equal(actual.state.phase, 'hauled');
     await saved(stage === 2 ? 'Contract complete' : 'Specimen banked');
-    if (stage < 2) { await action.click(); await ready(); }
+    if (stage < 2) {
+      await at(page, 'breach');
+      await action.click();
+      await at(page, 'inspector');
+      await action.click();
+      await ready();
+    }
   }
   await page.reload();
   await saved('Contract complete');

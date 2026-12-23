@@ -121,3 +121,31 @@ test('duplicate settlement leaves a single reward and equipped references must m
     assert.throws(() => decodeProfile({ ...banked, equipped }), /Invalid equipped item/)
   }
 })
+
+test('heavy current applies load and bonus XP to each banked haul across reloads', () => {
+  const rig = { ...starterRig, winch: 'geared-winch' }
+  const start = startContract(freshProfile(), 42, rig, 'heavy-current')
+  let next = settle(start, 'failed')
+  assert.equal(contractTuning(next).tensionLoad, 22)
+  assert.deepEqual(next.rewards, [])
+  for (const expected of [15, 45, 23]) {
+    next = decodeProfile(JSON.parse(JSON.stringify(settle(next))))
+    assert.equal(next.rewards.at(-1).xp, expected)
+    assert.equal(next.rewards.at(-1).item.provenance.xpBonus, 5)
+  }
+  const repeat = startContract(next, 42, rig)
+  assert.equal(contractTuning(repeat).tensionLoad, 19)
+  assert.equal(settle(repeat).rewards.at(-1).xp, 10)
+  const damaged = structuredClone(next)
+  delete damaged.contract.modifier
+  assert.throws(() => validateProfile(damaged))
+  assert.throws(() => startContract(freshProfile(), 42, rig, 'unknown'))
+})
+
+test('saved contracts from before modifiers keep their base load and recorded payouts', () => {
+  const old = settle(startContract(freshProfile(), 42, { ...starterRig, winch: 'geared-winch' }))
+  delete old.contract.modifier
+  assert.deepEqual(decodeProfile(structuredClone(old)), old)
+  assert.equal(contractTuning(old).tensionLoad, 19)
+  assert.equal(settle(old).rewards.at(-1).xp, 40)
+})

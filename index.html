@@ -14,13 +14,21 @@
       </header>
       <section class="deck" aria-label="Extraction rig">
         <div class="field">
-          <section id="contract-panel" aria-label="Verge contract" hidden>
-            <h2>Verge survey</h2>
-            <p>Haul a Drift Wisp, a Chain-Eater, then a Gutfin. Each successful haul banks one specimen.</p>
+          <section id="contract-panel" aria-labelledby="contract-title" hidden>
+            <h2 id="contract-title" tabindex="-1">Workshop</h2>
+            <div id="contract-preview" hidden>
+              <p>Haul a Drift Wisp, a Chain-Eater, then a Gutfin. Each haul banks a specimen, a part, materials and XP. The Chain-Eater also pays a boss token.</p>
+              <label for="contract-modifier">Survey conditions</label>
+              <select id="contract-modifier" aria-describedby="contract-modifier-hint"></select>
+              <p id="contract-modifier-hint"></p>
+            </div>
+            <div id="contract-breach" hidden>
+              <img id="breach-specimen" alt="">
+              <p id="breach-reward"></p>
+            </div>
             <p id="contract-progress"></p>
             <p id="contract-notice" role="status"></p>
-            <button id="contract-action" type="button" disabled>Loading profile…</button>
-            <button id="contract-retreat" type="button" hidden>Retreat to surface</button>
+            <p id="contract-retained" hidden></p>
             <details id="gear-panel">
               <summary>Rewards and equipment</summary>
               <p id="gear-totals"></p>
@@ -39,7 +47,12 @@
                 <button id="gear-unequip" type="button" hidden>Unequip part</button>
               </div>
             </details>
+            <button id="contract-action" type="button" disabled>Loading profile…</button>
+            <button id="contract-skip" type="button" hidden>Skip reward</button>
+            <button id="contract-workshop" type="button" hidden>Return to workshop</button>
+            <button id="contract-retreat" type="button" hidden>Retreat to surface</button>
           </section>
+          <div id="hunt-deck">
           <div class="shaft-view">
             <div id="shaft" role="img" aria-label="Shaft with a surface winch and moving targets"></div>
             <p id="threat" role="status" hidden></p>
@@ -60,10 +73,11 @@
             <button disabled data-testid="abort" type="button">Abort</button>
           </div>
           <output data-testid="result" aria-live="polite">Loading shaft…</output>
+          </div>
         </div>
         <aside>
-          <h2>Shaft survey</h2>
-          <p>Aim and release in the shaft, or select a target and cast. Hold the reel button to pull. Release to lower tension. Use Space or Enter on the button, or Esc to abort.</p>
+          <div id="hunt-guide"><h2>Shaft survey</h2>
+          <p>Aim and release in the shaft, or select a target and cast. Hold the reel button to pull. Release to lower tension. Use Space or Enter on the button, or Esc to abort.</p></div>
           <label class="toggle-mode"><input type="checkbox" data-testid="reel-toggle"> Tap to start and stop reeling</label>
           <label class="toggle-mode"><input type="checkbox" id="rig-sounds"> Rig sounds</label>
           <fieldset id="practice">
@@ -77,7 +91,7 @@
             <label for="winch">Winch</label><select id="winch" aria-describedby="winch-effect"></select>
             <p id="winch-effect"></p>
           </fieldset>
-          <label>Renderer <select id="renderer"><option value="phaser">Phaser</option><option value="pixi">PixiJS</option></select></label>
+          <label id="renderer-setting">Renderer <select id="renderer"><option value="phaser">Phaser</option><option value="pixi">PixiJS</option></select></label>
           <div id="recordings"><h3>Starter Wisp recordings</h3>
           <button disabled data-testid="replay" type="button">
             Replay cast <span aria-hidden="true">↻</span>
@@ -85,7 +99,7 @@
           <button disabled data-testid="replay-reel" type="button">Replay reel <span aria-hidden="true">↻</span></button>
           </div>
           <button disabled data-testid="save-trace" type="button">Save cast trace</button>
-          <dl>
+          <dl id="rig-state">
             <div>
               <dt>Rig state</dt>
               <dd id="phase"></dd>

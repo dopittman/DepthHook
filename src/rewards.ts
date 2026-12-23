@@ -7,6 +7,7 @@ export interface RewardInput {
   seed: number
   species: HuntId
   targetId: string
+  xpBonus?: number
   first: boolean
 }
 
@@ -114,7 +115,7 @@ export function rollReward(source: RewardInput): Reward {
   }
   const { name, slot } = bases[baseId]
   return {
-    transactionId: source.transactionId, ...yields[source.species], bossTokens,
+    transactionId: source.transactionId, ...yields[source.species], xp: yields[source.species].xp + (source.xpBonus ?? 0), bossTokens,
     item: { id: source.transactionId + '/item-1', baseId, name, slot, rarity, affixes: rolls, provenance: { ...source, version: 1 } },
   }
 }
@@ -130,7 +131,7 @@ function requireField(condition: unknown, message: string): asserts condition {
 // Read the recorded outcome and check its source, references, and roll bounds without using the PRNG.
 export function validateReward(value: unknown, source: RewardInput): asserts value is Reward {
   const expected = yields[source.species]
-  requireField(record(value) && value.transactionId === source.transactionId && value.xp === expected.xp &&
+  requireField(record(value) && value.transactionId === source.transactionId && value.xp === expected.xp + (source.xpBonus ?? 0) &&
     value.material === expected.material && value.materialCount === expected.materialCount &&
     value.bossTokens === (source.species === 'chain-eater' ? 1 : 0), 'payout')
   const item = value.item
@@ -138,7 +139,7 @@ export function validateReward(value: unknown, source: RewardInput): asserts val
     typeof item.baseId === 'string' && Object.hasOwn(bases, item.baseId), 'item identity')
   const base = bases[item.baseId as BaseId]
   const provenance = item.provenance
-  requireField(record(provenance) && provenance.version === 1 &&
+  requireField(record(provenance) && provenance.version === 1 && provenance.xpBonus === source.xpBonus &&
     Object.entries(source).every(([key, entry]) => provenance[key] === entry), 'provenance')
   requireField(item.slot === base.slot && item.name === base.name && Array.isArray(item.affixes), 'base')
   const unique = item.baseId === 'bite-brake'

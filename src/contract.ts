@@ -1,5 +1,12 @@
 import { rollReward, validateReward, applyItems, type Reward, type RewardInput } from './rewards.js'
 import { practiceEncounter, practiceParts, type Slot, type HuntId, type PracticeRig } from './practice.js'
+import { starterTuning } from './domain.js'
+
+export const contractModifiers = {
+  standard: { label: 'Standard', description: 'Normal reel load and haul XP.', load: 0, xp: 0 },
+  'heavy-current': { label: 'Heavy current', description: '+3 reel load/s and +5 XP per banked haul.', load: 3, xp: 5 },
+} as const
+export type ContractModifier = keyof typeof contractModifiers
 
 export const stages: readonly HuntId[] = ['wisp', 'chain-eater', 'gutfin']
 const definition = 'verge-three-targets'
@@ -15,6 +22,7 @@ interface Capture {
 export interface Contract {
   id: string
   definition: string
+  modifier?: ContractModifier
   status: 'active' | 'retreated' | 'completed'
   stage: number
   failures: number
@@ -30,6 +38,7 @@ export interface Profile {
   schemaVersion: 2
   contentVersion: 1
   revision: number
+  workshopRig?: PracticeRig
   settings: { toggle: boolean, sound: boolean }
   rewards: Reward[]
   equipped: Partial<Record<Slot, string>>
@@ -81,6 +90,7 @@ function validateContract(value: unknown, index: number): asserts value is Contr
   requireField(record(value) && value.definition === definition, 'Unknown contract definition')
   const id = 'verge-' + (index + 1)
   requireField(value.id === id, 'Invalid contract ID')
+  requireField(value.modifier === undefined || (typeof value.modifier === 'string' && Object.hasOwn(contractModifiers, value.modifier)), 'Unknown contract modifier')
   validateRig(value.rig)
   requireField(count(value.initialSeed) && value.initialSeed <= maxSeed, 'Invalid contract seed')
   requireField(count(value.stage) && value.stage <= stages.length && count(value.failures), 'Invalid objective progress')
@@ -106,6 +116,7 @@ function validateCheckpoint(value: unknown): void {
   requireField(record(value) && value.contentVersion === 1, 'Unsupported profile or content version')
   requireField(count(value.revision), 'Invalid profile revision')
   requireField(record(value.settings) && typeof value.settings.toggle === 'boolean' && typeof value.settings.sound === 'boolean', 'Invalid settings')
+  if (value.workshopRig !== undefined) validateRig(value.workshopRig)
   requireField(Array.isArray(value.history) && Array.isArray(value.banked), 'Missing profile ledger')
   const runs = value.contract === null ? [] : [...value.history, value.contract]
   requireField(value.contract !== null || value.history.length === 0, 'Missing current contract')
@@ -125,7 +136,8 @@ function validateCheckpoint(value: unknown): void {
 
 function rewardSource(run: Contract, capture: Capture, first: boolean): RewardInput {
   const attempt = attemptFields(run.id, run.initialSeed, capture.attempt)
-  return { transactionId: capture.transactionId, attemptId: attempt.attemptId, seed: attempt.seed,
+  const xpBonus = contractModifiers[run.modifier ?? 'standard'].xp
+  return { ...(xpBonus ? { xpBonus } : {}), transactionId: capture.transactionId, attemptId: attempt.attemptId, seed: attempt.seed,
     species: capture.species, targetId: capture.targetId, first }
 }
 
@@ -190,15 +202,23 @@ export function unequipSlot(profile: Profile, slot: Slot): Profile {
   return { ...profile, equipped }
 }
 
+export function contractBaseTuning(species: HuntId, rig: PracticeRig, modifier: ContractModifier = 'standard') {
+  const tuning = practiceEncounter(species, rig)
+  const load = contractModifiers[modifier].load
+  if (load) tuning.tensionLoad = (tuning.tensionLoad ?? starterTuning.tensionLoad) + load
+  return tuning
+}
+
 export function contractTuning(profile: Profile) {
   const c = profile.contract
   requireField(c?.status === 'active', 'No active contract')
-  return applyItems(practiceEncounter(stages[c.stage], c.rig),
+  return applyItems(contractBaseTuning(stages[c.stage], c.rig, c.modifier),
     profile.rewards.filter(r => profile.equipped[r.item.slot] === r.item.id).map(r => r.item))
 }
 
-export function startContract(profile: Profile, seed: number, rig: PracticeRig): Profile {
+export function startContract(profile: Profile, seed: number, rig: PracticeRig, modifier: ContractModifier = 'standard'): Profile {
   if (profile.contract?.status === 'active') return profile
+  requireField(Object.hasOwn(contractModifiers, modifier), 'Unknown contract modifier')
   validateRig(rig)
   requireField(count(seed) && seed <= maxSeed, 'Invalid contract seed')
   const history = profile.contract ? [...profile.history, profile.contract] : profile.history
@@ -208,7 +228,7 @@ export function startContract(profile: Profile, seed: number, rig: PracticeRig):
   return {
     ...profile, history,
     contract: {
-      id, definition, status: 'active', stage: 0, failures: 0, initialSeed: seed,
+      id, definition, modifier, status: 'active', stage: 0, failures: 0, initialSeed: seed,
       ...attemptFields(id, seed, 1), rig: { ...rig }, equipmentLocked: true, captures: [],
     },
   }

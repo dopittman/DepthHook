@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** P0 is complete. P1.4 passed on Mac and iPhone. P2.2 passed the haul reward, equipment and reload checks. The handoff at the end records the checks and next ticket. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** P0 is complete. P1.4 passed on Mac and iPhone. P2.3 connects the workshop to the next contract. The handoff at the end records the checks and next ticket. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision comes when someone hauls their first creature, understands why the chain nearly broke, and chooses to cast again. The second comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after both decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -244,3 +244,13 @@ Open **Rewards and equipment** after surfacing to inspect the haul, compare stat
 **Acceptance passed.** The Chromium contract check forked a saved checkpoint and played the same Chain-Eater with identical commands. In the first second of holding reel, the starter rig pulled 3.2 units and the Quickspool rig pulled 4.8, with identical tension and resistance. An interrupted bank write granted nothing until retry. Reloading after equip preserved the full profile, including the item ID, payout and equipment choice. Desktop keyboard and portrait Chromium touch checks covered the equipment controls. Physical iPhone feedback on this upgrade remains open.
 
 **Next owner.** UI owns P2.3, connecting the workshop, contract preview, breach, reward inspector and next contract into a continuous player journey.
+
+### P2.3 · Workshop through the next contract
+
+**Playable route.** Open the workshop at `/?mode=contract`, preview the Verge survey and choose Standard or Heavy current. Heavy current adds 3 to reel load per second and grants 5 extra XP on each successful haul. The condition stays with the contract across retries and reloads. Saves made before this choice use Standard.
+
+Banking a haul opens the surface breach. **Inspect reward** opens the new item and its equipment comparison. **Skip reward** continues to the preview with the haul already in storage. Between hunts you can return to the workshop, close the game and resume the next target with your banked gear. A failed cast shows its cause and what you kept. Finishing the third hunt opens the route to another Verge survey with a fresh seed.
+
+**Acceptance.** `npm run check` plays the three hunts and starts a second contract using desktop keyboard alone and 390×844 Chromium touch emulation alone. Each run equips the first Quickspool, releases on the bite warning, skips the second reward and finds it in storage. The same-seed check measures 3.2 units pulled in one second with the starter rig and 4.8 with the Quickspool. Reopening the workshop checks the saved reward ledger, equipment and base-rig selection. Physical iPhone testing for this journey remains open.
+
+**Next owner.** Verification owns P2.4, the integrated regression covering pause, safe gear changes, restart/replay and before-and-after save evidence.

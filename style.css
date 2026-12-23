@@ -329,3 +329,36 @@ nav a { color: #efc88d; }
 #gear-reward, #gear-totals { font-size: .88rem; }
 #gear-panel p:empty { display: none; }
 [hidden] { display: none !important; }
+
+#contract-panel { padding: 1rem; }
+#contract-panel h2 { font-size: clamp(1.7rem, 4vw, 2.4rem); }
+#contract-title:focus-visible { outline: 2px solid #efc88d; outline-offset: 2px; }
+#contract-preview label { margin: .7rem 0 .2rem; }
+#contract-modifier { width: 100%; min-height: 44px; margin: 0; }
+#contract-modifier-hint, #contract-retained { color: #efd0a0; }
+#contract-action { margin-top: .4rem; }
+#contract-workshop, #contract-retreat, #contract-skip { margin-top: .4rem; background: #30372e; color: #efd0a0; }
+#contract-panel :is(#contract-workshop, #contract-retreat, #contract-skip):hover:enabled { background: #414a3e; }
+#contract-panel[data-view="hunt"] { padding: .35rem .5rem; }
+#contract-panel[data-view="hunt"] h2 { font-size: 1.4rem; }
+#contract-panel[data-view="hunt"] p { font-size: .88rem; margin: .25rem 0; }
+#contract-breach { background: radial-gradient(ellipse at center, #444c3a, #202720); padding: .8rem; margin-top: .5rem; border: 1px solid #69705e; }
+#breach-specimen { display: block; width: 90px; height: 90px; object-fit: contain; margin: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  #contract-breach:not([hidden]) img { animation: breach-rise .75s ease-out; }
+  @keyframes breach-rise { from { transform: translateY(.8rem); opacity: .25; } }
+}
+.deck:has(#contract-panel:not([hidden])):not(:has([data-view="hunt"])) :is(#hunt-deck, #hunt-guide, #rig-state, #renderer-setting, [data-testid="save-trace"]) { display: none; }
+.deck:has(#contract-panel:is([data-view="breach"], [data-view="failure"], [data-view="inspector"])) aside { display: none; }
+
+.deck:has(#contract-panel:not([hidden])) #practice :is(label[for="hunt"], #hunt, #hunt-hint) { display: none; }
+.deck:has(#contract-panel:not([hidden])):not(:has([data-view="workshop"], [data-view="preview"])) #practice { display: none; }
+@media (min-width: 601px) {
+  .deck:has(#contract-panel:not([hidden])):not(:has([data-view="hunt"])) { grid-template-columns: minmax(300px, 1.45fr) minmax(215px, 1fr); gap: 28px; }
+}
+@media (max-width: 600px) {
+  .field:has(#contract-panel:not([hidden], [data-view="hunt"])) { width: 100%; }
+}
+@media (max-width: 600px) {
+  .field:has(#contract-panel[data-view="hunt"]) .shaft-view { width: min(100%, 31svh); margin-inline: auto; }
+}

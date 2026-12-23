@@ -1,10 +1,11 @@
-import { contractTuning, equipItem, finishAttempt, lockEquipment, retreat, stages, startContract, unequipSlot, type Profile } from './contract.js'
+import { contractBaseTuning, contractModifiers, type ContractModifier, contractTuning, equipItem, finishAttempt, lockEquipment, retreat, stages, startContract, unequipSlot, type Profile } from './contract.js'
 import { createProfileStore, StaleProfileError } from './profile-store.js'
-import { hunts, practiceEncounter, practiceParts, type HuntId, type PracticeRig } from './practice.js'
+import { hunts, practiceParts, starterRig, type HuntId, type PracticeRig } from './practice.js'
 import { applyItems, describeItem, type Reward } from './rewards.js'
 import { isTerminal, starterTuning, type EncounterTuning, type Snapshot } from './domain.js'
 
 interface Scene {
+  restoreRig(rig: PracticeRig): void
   rig(): PracticeRig
   prepare(hunt: HuntId, rig: PracticeRig, seed: number, tuning: EncounterTuning): void
   atSurface(): boolean
@@ -14,6 +15,20 @@ interface Scene {
 
 export function mountContract(scene: Scene) {
   const panel = document.querySelector<HTMLElement>('#contract-panel')!
+  const title = document.querySelector<HTMLElement>('#contract-title')!
+  const preview = document.querySelector<HTMLElement>('#contract-preview')!
+  const modifier = document.querySelector<HTMLSelectElement>('#contract-modifier')!
+  const modifierHint = document.querySelector<HTMLElement>('#contract-modifier-hint')!
+  for (const [id, entry] of Object.entries(contractModifiers)) modifier.add(new Option(entry.label, id))
+  const breach = document.querySelector<HTMLElement>('#contract-breach')!
+  const specimen = document.querySelector<HTMLImageElement>('#breach-specimen')!
+  const payout = document.querySelector<HTMLElement>('#breach-reward')!
+  const retained = document.querySelector<HTMLElement>('#contract-retained')!
+  const skip = document.querySelector<HTMLButtonElement>('#contract-skip')!
+  const workshop = document.querySelector<HTMLButtonElement>('#contract-workshop')!
+  const gear = document.querySelector<HTMLDetailsElement>('#gear-panel')!
+  const cast = document.querySelector<HTMLButtonElement>('[data-testid="cast"]')!
+  const result = document.querySelector<HTMLOutputElement>('[data-testid="result"]')!
   const progress = document.querySelector<HTMLElement>('#contract-progress')!
   const notice = document.querySelector<HTMLElement>('#contract-notice')!
   const action = document.querySelector<HTMLButtonElement>('#contract-action')!
@@ -31,6 +46,8 @@ export function mountContract(scene: Scene) {
   const lockHint = document.querySelector<HTMLElement>('#gear-lock')!
   const equip = document.querySelector<HTMLButtonElement>('#gear-equip')!
   const unequip = document.querySelector<HTMLButtonElement>('#gear-unequip')!
+  type View = 'workshop' | 'preview' | 'hunt' | 'breach' | 'inspector' | 'failure'
+  let view: View = 'workshop'
   let selected: Reward | undefined
   const store = createProfileStore()
   let profile: Profile | undefined
@@ -58,7 +75,7 @@ export function mountContract(scene: Scene) {
     const { item } = selected
     const active = profile.contract?.status === 'active' ? profile.contract : null
     const rig = active?.rig ?? scene.rig()
-    const base = practiceEncounter(active ? stages[active.stage] : 'wisp', rig)
+    const base = contractBaseTuning(active ? stages[active.stage] : 'wisp', rig, active?.modifier ?? 'standard')
     const equippedIds = profile.equipped
     const equipped = profile.rewards.map(reward => reward.item).filter(part => equippedIds[part.slot] === part.id)
     const wearing = profile.equipped[item.slot] === item.id
@@ -132,23 +149,87 @@ export function mountContract(scene: Scene) {
       void commit(unequipSlot(profile, selected.item.slot), selected.item.name + ' unequipped.', () => equip.focus({ preventScroll: true }))
   }
   document.querySelector('#practice legend')!.textContent = 'Base rig'
-  document.querySelector('#practice')!.addEventListener('change', inspect)
+  document.querySelector('#practice')!.addEventListener('change', () => {
+    if (profile && !busy && !retry && profile.contract?.status !== 'active') {
+      void commit({ ...profile, workshopRig: scene.rig() }, 'Base rig saved.')
+    }
+  })
 
   function refresh() {
     const c = profile?.contract
     const active = c?.status === 'active'
-    const objective = active && c ? ' · Next target: ' + hunts[stages[c.stage]].label : ''
+    const newPreview = view === 'preview' && !active
+    const objective = active && c && view !== 'hunt' ? ' · Next target: ' + hunts[stages[c.stage]].label :
+      newPreview ? ' · First target: ' + hunts[stages[0]].label : ''
     const banked = profile?.banked.length ?? 0
     progress.textContent = profile
-      ? `${c ? c.stage : 0} / ${stages.length} objectives · ${banked} specimen${banked === 1 ? '' : 's'} banked${objective}`
+      ? `${newPreview ? 0 : c?.stage ?? 0} / ${stages.length} objectives · ${banked} specimen${banked === 1 ? '' : 's'} banked${objective}`
       : ''
-    action.hidden = Boolean(armed && !retry)
+    if (view === 'hunt' && active && c.modifier && c.modifier !== 'standard') {
+      progress.append(' · ' + contractModifiers[c.modifier].label)
+    }
+    const hunt = active ? hunts[stages[c.stage]].label : ''
+    const latest = profile?.rewards.at(-1)
+    const labels: Record<View, string> = {
+      workshop: 'Workshop', preview: 'Verge survey', hunt,
+      breach: 'Surface breach', inspector: 'Haul inspector', failure: 'Cast ended',
+    }
+    title.textContent = labels[view]
+    panel.dataset.view = view
+    preview.hidden = view !== 'preview'
+    if (active) modifier.value = c.modifier ?? 'standard'
+    modifier.disabled = Boolean(active || busy || retry)
+    modifierHint.textContent = contractModifiers[modifier.value as ContractModifier].description
+    breach.hidden = view !== 'breach'
+    if (view === 'breach' && latest) {
+      specimen.src = './' + latest.item.provenance.species + '.svg'
+      payout.textContent = hunts[latest.item.provenance.species].label + ' surfaced with ' + latest.item.name +
+        ' · +' + latest.xp + ' XP · ' + latest.materialCount + ' × ' + latest.material +
+        (latest.bossTokens ? ' · +1 boss token' : '')
+    }
+    gear.hidden = view !== 'workshop' && view !== 'inspector'
+    const actions: Record<View, string> = {
+      workshop: active ? 'Review next hunt' : 'Preview contract',
+      preview: active ? 'Prepare next cast' : c ? 'Repeat contract' : 'Start contract',
+      inspector: active ? 'Prepare next cast' : 'Preview next contract',
+      breach: 'Inspect reward', hunt: '', failure: 'Prepare next cast',
+    }
+    action.hidden = view === 'hunt' && !retry
     action.disabled = busy
-    action.textContent = retry ? 'Retry' : active ? 'Prepare next cast' : c ? 'Repeat contract' : 'Start contract'
-    leave.hidden = !active
+    action.textContent = retry ? 'Retry' : !profile ? 'Loading profile…' : actions[view]
+    skip.hidden = view !== 'breach'
+    skip.disabled = busy || Boolean(retry)
+    workshop.hidden = view === 'workshop' || view === 'hunt'
+    workshop.disabled = busy || Boolean(retry)
+    leave.hidden = !active || view === 'breach' || view === 'inspector'
     leave.disabled = busy || Boolean(retry)
     refreshInventory()
+    retained.hidden = view !== 'failure' && !(view === 'workshop' && c && !active)
+    retained.textContent = banked ? 'Retained in storage · ' + banked + ' banked part' +
+      (banked === 1 ? '' : 's') + ' · ' + totals.textContent : 'No hauls banked yet.'
     scene.refresh()
+  }
+
+  function navigate(destination: View) {
+    view = destination
+    if (view === 'inspector') gear.open = true
+    refresh()
+    if (view === 'hunt') cast.focus()
+    else title.focus()
+  }
+
+  function showPreview() {
+    if (profile?.contract?.status !== 'active') modifier.value = 'standard'
+    notice.textContent = ''
+    navigate('preview')
+  }
+
+  modifier.onchange = refresh
+  skip.onclick = () => {
+    if (!busy && !retry) showPreview()
+  }
+  workshop.onclick = () => {
+    if (!busy && !retry) navigate('workshop')
   }
 
   function prepare() {
@@ -156,11 +237,13 @@ export function mountContract(scene: Scene) {
     if (!profile || !c || c.status !== 'active') return
     armed = c.equipmentLocked
     scene.prepare(stages[c.stage], c.rig, c.seed, contractTuning(profile))
-    refresh()
+    navigate(armed ? 'hunt' : 'workshop')
   }
 
   async function load() {
     profile = undefined
+    view = 'workshop'
+    modifier.value = 'standard'
     selected = undefined
     totals.textContent = ''
     scene.stop()
@@ -176,15 +259,18 @@ export function mountContract(scene: Scene) {
       const c = profile.contract
       const status = c?.status === 'active'
         ? c.equipmentLocked ? 'Checkpoint restored. Restart this target with its saved seed and rig.' : 'Checkpoint restored. Review your equipment before preparing the next cast.'
-        : c ? (c.status === 'completed' ? 'Contract complete.' : 'Retreated. Earlier hauls are banked.') : 'Choose a rig and start when ready.'
+        : c ? (c.status === 'completed' ? 'Contract complete.' : 'Retreated. Earlier hauls are banked.') : 'Choose a base rig and preview the Verge survey.'
       notice.textContent = [loaded.notice, status].filter(Boolean).join(' ')
       if (c?.status === 'active') prepare()
+      else scene.restoreRig(profile.workshopRig ?? c?.rig ?? starterRig)
     } catch (error) {
       notice.textContent = 'Profile unavailable. ' + String(error)
       retry = load
     } finally {
       busy = false
       refresh()
+      if (retry) action.focus()
+      else if (armed) cast.focus()
     }
   }
 
@@ -209,6 +295,7 @@ export function mountContract(scene: Scene) {
     } finally {
       busy = false
       refresh()
+      if (retry) action.focus()
     }
     notice.textContent = message
     onSaved?.()
@@ -217,19 +304,27 @@ export function mountContract(scene: Scene) {
   action.onclick = () => {
     if (retry) { void retry(); return }
     if (!profile || busy) return
+    if (view === 'workshop' || (view === 'inspector' && profile.contract?.status !== 'active')) {
+      showPreview()
+      return
+    }
+    if (view === 'breach') {
+      navigate('inspector')
+      return
+    }
     if (profile.contract?.status === 'active') {
       if (profile.contract.equipmentLocked) prepare()
       else void commit(lockEquipment(profile), 'Rig ready. Aim for the next target.', prepare)
       return
     }
     const seed = crypto.getRandomValues(new Uint32Array(1))[0]
-    void commit(startContract(profile, seed, scene.rig()), 'Contract started. Aim for the first Wisp.', prepare)
+    void commit(startContract(profile, seed, scene.rig(), modifier.value as ContractModifier), 'Contract started. Aim for the first Wisp.', prepare)
   }
   leave.onclick = () => {
     if (!profile || busy || retry) return
     armed = false
     scene.stop()
-    void commit(retreat(profile), 'Retreated. All previously banked specimens are safe.')
+    void commit(retreat(profile), 'Retreated. All previously banked specimens are safe.', () => navigate('workshop'))
   }
 
   function saveSettings() {
@@ -253,8 +348,8 @@ export function mountContract(scene: Scene) {
       const next = finishAttempt(profile, c.attemptId, hauled ? 'hauled' : 'failed', state.contact?.targetId)
       const message = hauled
         ? next.contract?.status === 'completed' ? 'Final specimen banked. Contract complete.' : 'Specimen banked. Inspect your reward before preparing the next cast.'
-        : 'Cast ended. Retry this objective or retreat with your banked specimens.'
-      void commit(next, message)
+        : 'Cast ended. ' + result.value + ' Retry this objective or retreat with your banked specimens.'
+      void commit(next, message, () => navigate(hauled ? 'breach' : 'failure'))
     },
   }
 }
