@@ -18,10 +18,14 @@
         <p id="survey-remaining"></p>
       </details>
       <div id="survey-preview" hidden>
-        <p>Bring these specimens back to the winch in any order. Each haul banks its reward and saves the chain’s remaining integrity.</p>
+        <p>Bring these specimens back to your chain anchor in any order. Each haul banks its reward and saves the chain’s remaining integrity.</p>
         <ul id="survey-targets"></ul>
         <label for="survey-modifier">Current</label>
         <select id="survey-modifier"></select><p id="survey-condition"></p>
+        <div id="survey-departure" hidden><label for="survey-start">Departure</label>
+          <select id="survey-start"><option value="town">Town winch</option><option value="fork-landing">Diving Bell to Fork Landing</option></select>
+        </div>
+        <p id="survey-start-hint"></p>
       </div>
       <div id="survey-breach" hidden><img id="survey-specimen" alt="" width="80" height="80"><div><h3 id="survey-catch"></h3><p id="survey-payout"></p></div></div>
       <div class="survey-actions">
@@ -46,7 +50,7 @@
       <section class="rig" aria-label="Dive controls">
         <div class="instrument">
           <div class="readout"><h2>The Fractured Verge</h2><span id="dive-depth">0.0 m</span></div>
-          <div id="dive-stage" tabindex="0" role="group" aria-label="Cavern. Drag or use arrow keys to steer. After latching, lift and hold again to reel."></div>
+          <div id="dive-stage" tabindex="0" role="group" aria-label="Cavern. Drag or use arrow keys to steer. After latching, lift and hold again to reel."><div id="survey-ride" hidden role="status">Diving Bell <span>Descending to Fork Landing</span></div></div>
           <div class="status"><span id="dive-home">At winch</span><span role="status" id="dive-phase">Loading cavern…</span></div>
         </div>
         <dl class="gauges">
@@ -56,15 +60,17 @@
           <div><dt>Resistance</dt><dd id="dive-resistance">—</dd></div>
         </dl>
         <div class="controls"><button id="dive-reel" class="primary" disabled>Hold to reel</button><button id="dive-release" disabled>Let go</button><button id="dive-pause" disabled>Pause</button></div>
+        <button id="dive-skip-ride" hidden>Skip Bell ride</button>
         <p class="notice" id="dive-hint" role="status">Opening the winch…</p>
+        <div id="dive-landing" hidden><p id="dive-mooring"></p><button id="dive-dock" hidden>Dock at Fork Landing</button></div>
         <button id="dive-retry" hidden>Reload cavern</button>
         <button class="primary" id="dive-new" hidden>Dive again</button>
       </section>
       <aside>
         <details id="dive-chart" open>
           <summary>Abyssal chart</summary>
-          <figure><canvas id="dive-map" width="400" height="230" role="img" aria-label="Explored cavern with the hook, chain and winch"></canvas>
-            <figcaption><span><i class="winch"></i>Winch</span><span><i class="line"></i>Chain</span><span><i class="hook"></i>Hook</span></figcaption>
+          <figure><canvas id="dive-map" width="400" height="230" role="img" aria-label="Explored cavern with the hook and chain" aria-describedby="dive-home dive-mooring"></canvas>
+            <figcaption><span><i class="winch"></i>Winch</span><span id="dive-map-landing" hidden><i class="mooring"></i>Fork Landing</span><span><i class="line"></i>Chain</span><span><i class="hook"></i>Hook</span></figcaption>
           </figure>
         </details>
         <section class="guide"><label for="dive-guide">Visible creatures</label><div class="pair"><select id="dive-guide" disabled><option>Scanning…</option></select><button id="dive-travel" disabled>Guide hook</button></div></section>

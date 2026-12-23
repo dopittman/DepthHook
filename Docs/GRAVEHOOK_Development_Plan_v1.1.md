@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P2.4 is tagged. The developer accepted the revised steering feel and S5 connects the Verge to saved survey rewards. **Next milestone:** S6, the first mooring and Bell ride. Device-specific S4 observations and physical scrolling measurements are still open. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P2.4 is tagged. The developer accepted the revised steering feel and S5 and S6 connect the Verge to saved survey rewards and the first Bell stop. **Next milestone:** S7, chain reach, lantern light and mooring service. Device-specific S4 observations and physical scrolling measurements are still open. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision came when the developer hauled a creature, understood why the chain nearly broke, and chose to cast again. P1.4 records it. The second comes at the end of phase S, when someone steers down, drags a catch home along the way they came, and chooses to dive again by a different route. The third comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after all three decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -404,3 +404,14 @@ Desktop keyboard and portrait touch checks interrupted a moving hook and a latch
 All 63 unit tests, 14 versioned dive recordings, the combined Chromium gate and the historical cast renderer checks passed.
 
 **Next owner.** The primary coordinates gameplay and UI on S6. Place the first reachable mooring, persist its discovery and allow a later dive to start from the Bell there. The next verification must cover banking at that mooring and exploring past it.
+
+
+### S6 · Fork Landing and the diving Bell
+
+Fork Landing sits on the right side of the first fork. Steering the hook onto the landing opens it permanently. The seed-42 right-fork recording first touches it at tick 60 (2 seconds). This compact Verge layout is faster than the 8-second reference in GDD §4.4. Docking there anchors the chain and checkpoints the station. A catch hauled along a town chain that passes through the open landing stops there, even if the player did not dock on the outbound trip. It must reach zero resistance to bank. A return route that misses the landing still ends at the town winch.
+
+After opening the landing, choose **Diving Bell to Fork Landing** in a new survey preview. The descent follows the cavern to the platform before the first simulation tick. Players can skip it, and reduced motion gives immediate arrival. The western branch holds the Wisp. The eastern shaft offers an optional armored Shardback, with a navigable route beyond it into the Chain-Eater room.
+
+**Verification.** All 69 unit tests and the full Chromium gate passed. Keyboard and portrait touch each opened the landing from town, docked, reloaded, started a later survey by Bell, and hauled a Shardback and Wisp to the landing in the same survey. An interrupted discovery write on touch left the landing locked in storage. Retry saved the unlock and enabled docking. The browser Shardback trace reproduced at 30 and 60 fps. The domain additionally verified a town-origin haul crossing the landing, a route missing it, a locked Bell departure, and the path past the Shardback to the boss. The S5 database upgraded in place. A tab running the earlier town-only build could no longer reopen it to roll back a valid landing save.
+
+**Next owner.** The primary coordinates S7 reach, bright and dim lantern behavior, chain danger and once-per-dive mooring service. Physical iPhone timing remains open.

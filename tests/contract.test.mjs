@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { contractTuning, decodeProfile, equipItem, freshProfile, startContract, finishAttempt,
-  beginSurvey, endSurvey, lockSurveyEquipment, settleSurvey, lockEquipment, retreat, unequipSlot, validateProfile, stages } from '../dist/contract.js'
+  beginSurvey, discoverMooring, dockSurvey, endSurvey, lockSurveyEquipment, settleSurvey, lockEquipment, retreat, unequipSlot, validateProfile, stages } from '../dist/contract.js'
 import { starterRig } from '../dist/practice.js'
 
 function settle(profile, outcome = 'hauled') {
@@ -251,4 +251,40 @@ test('survey load rejects inconsistent origins, objectives, receipts, wear and r
     change(corrupted)
     assert.throws(() => decodeProfile(corrupted))
   }
+})
+
+test('Fork Landing stays open across retreats, reloads and later Bell departures', () => {
+  const saved = freshProfile()
+  const ride = profile => beginSurvey(profile, 77, starterRig, 'standard', 'fork-landing')
+  assert.throws(() => ride(saved), /Reach Fork Landing/)
+  const first = beginSurvey(saved, 42)
+  const id = first.survey.attemptId
+  assert.equal(discoverMooring(first, 'previous-attempt'), first)
+  assert.throws(() => dockSurvey(first, id), /Reach Fork Landing/)
+  assert.throws(() => settleSurvey(first, id, 'hauled', 'gutfin', 97, 'fork-landing'), /Reach Fork Landing/)
+  const discovered = discoverMooring(first, id)
+  assert.equal(discoverMooring(discovered, id), discovered)
+  assert.deepEqual(discovered.survey.origin, first.survey.origin)
+  const docked = dockSurvey(discovered, id)
+  assert.equal(dockSurvey(docked, id), docked)
+  assert.notDeepEqual(docked.survey.origin, first.survey.origin)
+  assert.deepEqual(decodeProfile(structuredClone(docked)), docked)
+  const next = ride(endSurvey(docked))
+  assert.deepEqual(next.survey.origin, docked.survey.origin)
+  const attempt = next.survey.attemptId
+  const atLanding = settleSurvey(next, attempt, 'hauled', 'gutfin', 89.5, 'fork-landing')
+  assert.equal(atLanding.survey.captures[0].bank, 'fork-landing')
+  assert.deepEqual(atLanding.survey.origin, docked.survey.origin)
+  assert.equal(settleSurvey(atLanding, attempt, 'hauled', 'gutfin', 89.5, 'fork-landing'), atLanding)
+  const reopened = decodeProfile(structuredClone(atLanding))
+  const continued = settleSurvey(lockSurveyEquipment(reopened), reopened.survey.attemptId, 'hauled', 'wisp', 88)
+  assert.equal(continued.rewards.length, 2)
+  assert.deepEqual(continued.survey.captures.map(catchInfo => catchInfo.bank), ['fork-landing', 'fork-landing'])
+  assert.deepEqual(continued.survey.origin, docked.survey.origin)
+  assert.throws(() => decodeProfile({ ...continued, openMoorings: [] }))
+  assert.throws(() => decodeProfile({ ...saved, openMoorings: ['unknown'] }))
+  // Profiles written by S5 have neither the unlock list nor a bank per capture.
+  const old = settleSurvey(first, id, 'hauled', 'wisp', 99)
+  delete old.survey.captures[0].bank
+  assert.deepEqual(decodeProfile(structuredClone(old)), old)
 })

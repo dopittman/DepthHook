@@ -1,11 +1,13 @@
-import { verge } from './cavern.js'
+import { verge, vergeMooring } from './cavern.js'
 import type { Profile } from './contract.js'
+import type { DiveBank } from './dive.js'
 import type { Point } from './domain.js'
 import { starterRig, type HuntId, type PracticeRig } from './practice.js'
 import { contractModifiers, count, maxSeed, record, requireField, stages, validateRig, type ContractModifier } from './profile-definitions.js'
 import { rollReward, validateReward, type RewardInput } from './rewards.js'
 
 interface BankedCatch {
+  bank?: DiveBank
   targetId: string
   species: HuntId
   transactionId: string
@@ -48,7 +50,28 @@ function objectivesMet(captures: readonly BankedCatch[]) {
   return stages.every(species => captures.some(capture => capture.species === species))
 }
 
-export function beginSurvey(profile: Profile, seed: number, rig = profile.workshopRig ?? starterRig, modifier: ContractModifier = 'standard'): Profile {
+function originFor(profile: Profile, bank: DiveBank): Point {
+  if (bank === 'town') return { ...verge.origin }
+  requireField(bank === vergeMooring.id && profile.openMoorings?.includes(vergeMooring.id), 'Reach Fork Landing before using it')
+  return { x: vergeMooring.x, y: vergeMooring.y }
+}
+
+export function discoverMooring(profile: Profile, attemptId: string): Profile {
+  const survey = profile.survey
+  if (survey?.status !== 'active' || !survey.equipmentLocked || survey.attemptId !== attemptId ||
+      profile.openMoorings?.includes(vergeMooring.id)) return profile
+  return { ...profile, openMoorings: [vergeMooring.id] }
+}
+
+export function dockSurvey(profile: Profile, attemptId: string): Profile {
+  const survey = profile.survey
+  if (survey?.status !== 'active' || !survey.equipmentLocked || survey.attemptId !== attemptId) return profile
+  const origin = originFor(profile, vergeMooring.id)
+  if (survey.origin.x === origin.x && survey.origin.y === origin.y) return profile
+  return { ...profile, survey: { ...survey, origin } }
+}
+
+export function beginSurvey(profile: Profile, seed: number, rig = profile.workshopRig ?? starterRig, modifier: ContractModifier = 'standard', start: DiveBank = 'town'): Profile {
   if (profile.survey?.status === 'active') return profile
   requireField(profile.contract?.status !== 'active', 'Finish the active cast contract first')
   requireField(count(seed) && seed <= maxSeed, 'Invalid survey seed')
@@ -61,7 +84,7 @@ export function beginSurvey(profile: Profile, seed: number, rig = profile.worksh
   return {
     ...profile, surveyHistory,
     survey: {
-      id, seed, origin: { ...verge.origin }, integrity: 100, targets: [...stages], captures: [],
+      id, seed, origin: originFor(profile, start), integrity: 100, targets: [...stages], captures: [],
       failures: 0, attemptId: surveyAttempt(id, 1), rig: { ...rig }, modifier, equipmentLocked: true, status: 'active',
     },
   }
@@ -73,7 +96,7 @@ export function lockSurveyEquipment(profile: Profile): Profile {
     ? { ...profile, survey: { ...survey, equipmentLocked: true } } : profile
 }
 
-export function settleSurvey(profile: Profile, attemptId: string, outcome: 'hauled' | 'failed', targetId?: string, integrity?: number): Profile {
+export function settleSurvey(profile: Profile, attemptId: string, outcome: 'hauled' | 'failed', targetId?: string, integrity?: number, bank?: DiveBank): Profile {
   const survey = profile.survey
   if (survey?.status !== 'active' || survey.attemptId !== attemptId) return profile
   const attempt = survey.captures.length + survey.failures + 1
@@ -87,8 +110,10 @@ export function settleSurvey(profile: Profile, attemptId: string, outcome: 'haul
   requireField(target, 'Unknown survey catch')
   if (survey.captures.some(capture => capture.targetId === targetId)) return profile
   requireField(validIntegrity(integrity, survey.integrity), 'Invalid banked chain integrity')
+  const destination = bank ?? (survey.origin.x === vergeMooring.x && survey.origin.y === vergeMooring.y ? vergeMooring.id : 'town')
+  const origin = originFor(profile, destination)
   const capture = {
-    targetId: target.id, species: target.species, transactionId: receipt(survey.id, target.id), attempt, integrity,
+    bank: destination, targetId: target.id, species: target.species, transactionId: receipt(survey.id, target.id), attempt, integrity,
   }
   const captures = [...survey.captures, capture]
   const completed = objectivesMet(captures)
@@ -96,7 +121,7 @@ export function settleSurvey(profile: Profile, attemptId: string, outcome: 'haul
   return {
     ...profile, rewards: [...profile.rewards, reward], banked: [...profile.banked, capture.transactionId],
     survey: {
-      ...survey, captures, integrity, equipmentLocked: false, attemptId: completed ? attemptId : nextId,
+      ...survey, captures, integrity, origin, equipmentLocked: false, attemptId: completed ? attemptId : nextId,
       status: completed ? 'completed' : 'active',
     },
   }
@@ -109,6 +134,8 @@ export function endSurvey(profile: Profile): Profile {
 }
 
 export function validateSurveyLedger(profile: Profile, bankIndex: number) {
+  requireField(profile.openMoorings === undefined || (Array.isArray(profile.openMoorings) &&
+    profile.openMoorings.length <= 1 && profile.openMoorings.every(id => id === vergeMooring.id)), 'Unknown open mooring')
   requireField(Array.isArray(profile.surveyHistory), 'Missing survey history')
   requireField(profile.survey !== null || profile.surveyHistory.length === 0, 'Missing current survey')
   requireField(profile.survey === null || profile.contract?.status !== 'active', 'Overlapping survey and cast attempt')
@@ -118,7 +145,9 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
     requireField(record(survey) && survey.id === 'survey-' + (index + 1), 'Invalid survey ID')
     requireField(count(survey.seed) && survey.seed <= maxSeed && !seeds.has(survey.seed), 'Invalid survey seed')
     seeds.add(survey.seed)
-    requireField(record(survey.origin) && survey.origin.x === verge.origin.x && survey.origin.y === verge.origin.y, 'Unknown survey origin')
+    requireField(record(survey.origin) && ((survey.origin.x === verge.origin.x && survey.origin.y === verge.origin.y) ||
+      (profile.openMoorings?.includes(vergeMooring.id) && survey.origin.x === vergeMooring.x &&
+        survey.origin.y === vergeMooring.y)), 'Unknown survey origin')
     validateRig(survey.rig)
     requireField(Object.hasOwn(contractModifiers, survey.modifier) && typeof survey.equipmentLocked === 'boolean', 'Invalid survey equipment')
     requireField(Array.isArray(survey.targets) && survey.targets.length === stages.length &&
@@ -131,6 +160,8 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
       requireField(!stages.every(species => seen.has(species)), 'Catch after survey completion')
       requireField(record(capture) && !seen.has(capture.targetId) &&
         verge.creatures.some(target => target.id === capture.targetId && target.species === capture.species), 'Invalid survey catch')
+      requireField(capture.bank === undefined || capture.bank === 'town' ||
+        (capture.bank === vergeMooring.id && profile.openMoorings?.includes(vergeMooring.id)), 'Unknown survey bank')
       seen.add(capture.targetId)
       requireField(count(capture.attempt) && capture.attempt > previousAttempt, 'Invalid survey capture attempt')
       previousAttempt = capture.attempt

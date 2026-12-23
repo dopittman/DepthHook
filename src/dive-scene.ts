@@ -1,8 +1,8 @@
-import { clearSegment, guidePath, verge } from './cavern.js'
+import { clearSegment, guidePath, verge, vergeMooring } from './cavern.js'
 import { createDiveRun, type DiveSnapshot, type DiveCheckpoint } from './dive.js'
 import type { Point } from './domain.js'
 import { diveRigTuning, divePartEffects, surveyRigTuning } from './dive-rig.js'
-import { mountSurvey } from './survey-panel.js'
+import { checkpointBank, mountSurvey } from './survey-panel.js'
 import { hunts, starterRig, practiceParts, type Slot } from './practice.js'
 import { makeChart, mountDive, interpolateDive } from './dive-renderer.js'
 
@@ -29,10 +29,11 @@ const readings = {
 const metres = (units: number) => (units / 10).toFixed(1) + ' m'
 function wayHome(state: DiveSnapshot) {
   const next = state.route.at(-2)
-  if (!next || state.length < 2) return 'At winch'
+  const home = state.mooring?.bank === vergeMooring.id ? vergeMooring.name : 'Winch'
+  if (!next || state.length < 2) return home === 'Winch' ? 'At winch' : 'At ' + home
   const angle = Math.atan2(next.y - state.hook.y, next.x - state.hook.x)
   const direction = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][(Math.round(angle * 4 / Math.PI) + 8) % 8]
-  return direction + ' Winch · ' + metres(state.length)
+  return direction + ' ' + home + ' · ' + metres(state.length)
 }
 const phases: Record<DiveSnapshot['phase'], string> = {
   steering: 'Steering', latched: 'Latched', reeling: 'Reeling', aborted: 'Released', escaped: 'Catch escaped',
@@ -56,7 +57,9 @@ async function start() {
   let seed = explicitSeed ?? 42
   let checkpoint: DiveCheckpoint | undefined
   let survey: ReturnType<typeof mountSurvey> | undefined
-  const canPlay = () => practice || Boolean(survey?.live())
+  let rideStarted: number | undefined
+  let checkpointBlocked = false
+  const canPlay = () => rideStarted === undefined && (practice || Boolean(survey?.live()))
   let rig = { ...starterRig }
   let tuning = diveRigTuning(rig)
   const slots = Object.keys(practiceParts) as Slot[]
@@ -80,7 +83,7 @@ async function start() {
   const arrows = new Set<string>()
   const arrowsDown = () => ({ x: Number(arrows.has('ArrowRight')) - Number(arrows.has('ArrowLeft')),
     y: Number(arrows.has('ArrowDown')) - Number(arrows.has('ArrowUp')) })
-  const command = (type: 'reel-start' | 'reel-stop' | 'abort') => run.enqueue({ tick: state.tick + 1, type })
+  const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock') => run.enqueue({ tick: state.tick + 1, type })
 
   function steer(x: number, y: number) {
     const round = (n: number) => Math.round(n * 1000) / 1000
@@ -231,7 +234,22 @@ async function start() {
     resetInputs()
     command('abort')
   }
-  function launch(clearChart: boolean) {
+  button('dock').onclick = () => {
+    if (!canPlay() || paused || state.phase !== 'steering' || !state.mooring?.nearby || !state.mooring.open || state.mooring.bank === vergeMooring.id) return
+    resetInputs()
+    command('dock')
+    stage.focus({ preventScroll: true })
+  }
+  const rideOverlay = document.getElementById('survey-ride')!
+  function finishRide() {
+    rideStarted = undefined
+    rideOverlay.hidden = button('skip-ride').hidden = true
+    previous = performance.now()
+    update()
+    stage.focus({ preventScroll: true })
+  }
+  button('skip-ride').onclick = finishRide
+  function launch(clearChart: boolean, bellRide = false) {
     resetInputs()
     run.dispose()
     run = createDiveRun(seed, [], tuning, 2, checkpoint)
@@ -243,9 +261,12 @@ async function start() {
     scrollFrames = newScrollSample()
     accumulated = 0
     previous = performance.now()
+    rideStarted = bellRide && !motion.checked ? previous : undefined
+    rideOverlay.hidden = button('skip-ride').hidden = rideStarted === undefined
     if (clearChart) chart.reset()
     update()
-    stage.focus({ preventScroll: true })
+    if (rideStarted === undefined) stage.focus({ preventScroll: true })
+    else button('skip-ride').focus({ preventScroll: true })
   }
   function startNext() {
     if (!practice) return
@@ -293,13 +314,35 @@ async function start() {
   }
 
   let lastOptions = ''
+  function bellPosition(now: number): Point {
+    const t = Math.max(0, Math.min(1, (now - rideStarted!) / 1700))
+    const drop = vergeMooring.y - verge.origin.y, traverse = vergeMooring.x - verge.origin.x
+    const travelled = t * t * (3 - 2 * t) * (drop + traverse)
+    return { x: verge.origin.x + Math.max(0, travelled - drop), y: verge.origin.y + Math.min(drop, travelled) }
+  }
   function update() {
     if (element('station').hidden) return
-    renderer.draw(state, motion.checked)
+    renderer.draw(state, motion.checked, rideStarted === undefined ? undefined : bellPosition(performance.now()))
     updateReadings()
   }
   function updateReadings() {
-    chart.draw(state)
+    const riding = rideStarted !== undefined
+    const unavailable = paused || riding || checkpointBlocked
+    if (!riding) chart.draw(state)
+    chartPanel.hidden = riding
+    const landing = state.mooring
+    element('landing').hidden = !landing || riding
+    element('map-landing').hidden = !landing
+    const dock = button('dock')
+    dock.hidden = !landing?.open || !landing.nearby || landing.bank === vergeMooring.id || state.phase !== 'steering' || riding
+    dock.disabled = unavailable
+    if (landing) {
+      const west = state.targets.some(t => t.species === 'wisp') ? 'West leads to the sheltered Drift Wisp.' : 'Follow the western shaft down to the Gutfin pool.'
+      const east = state.targets.some(t => t.species === 'shardback') ? 'The eastern shaft holds the armored Shardback.' : 'The eastern shaft descends toward the Chain-Eater.'
+      setText(element('mooring'), landing.bank === vergeMooring.id ? 'Chain anchored at Fork Landing. ' + west + ' ' + east :
+        landing.nearby ? 'Fork Landing · Dock here to move your chain anchor and bank future hauls.' :
+        'Fork Landing · Descend from town to the first fork, then steer right to the landing.')
+    }
     const latched = catchActive(state), terminal = ended(state)
     if (state.phase !== 'steering') guiding = ''
     const available = state.phase === 'steering' ? state.targets.filter(t => renderer.visible(t)) : []
@@ -311,11 +354,11 @@ async function start() {
       if (available.some(t => t.id === previous)) guide.value = previous
       lastOptions = ids
     }
-    guide.disabled = travel.disabled = !available.length || paused
-    pause.disabled = terminal
-    reel.disabled = !latched || paused
-    release.disabled = terminal || paused
-    setText(release, latched ? 'Let go' : 'Surface')
+    guide.disabled = travel.disabled = !available.length || unavailable
+    pause.disabled = terminal || riding || checkpointBlocked
+    reel.disabled = !latched || unavailable
+    release.disabled = terminal || unavailable
+    setText(release, latched ? 'Let go' : landing?.bank === vergeMooring.id ? 'Return' : 'Surface')
     const atWinch = state.phase === 'steering' && state.length < 1 && !pointer && !arrows.size && !guiding
     if (practice) {
       parts.disabled = !terminal && !atWinch || paused
@@ -325,10 +368,11 @@ async function start() {
     restart.hidden = !terminal || !practice
     setText(reel, toggle.checked ? (held ? 'Stop reeling' : 'Start reeling') : 'Hold to reel')
     setText(pause, paused ? 'Resume' : 'Pause')
-    setText(phase, paused ? 'Paused' : phases[state.phase])
-    setText(readings.depth, metres(Math.max(0, state.hook.y - verge.origin.y)))
+    setText(phase, riding ? 'Bell descending' : paused ? 'Paused' : phases[state.phase])
+    const depth = riding ? bellPosition(performance.now()).y : state.hook.y
+    setText(readings.depth, metres(Math.max(0, depth - verge.origin.y)))
     setText(readings.left, metres(Math.max(0, state.reach - state.length)))
-    setText(readings.home, wayHome(state))
+    setText(readings.home, riding ? 'Town → Fork Landing' : wayHome(state))
     setText(readings.integrity, Math.ceil(state.integrity) + '%')
     setText(readings.tension, Math.round(state.capture?.tension ?? 0) + '%')
     setText(readings.resistance, state.capture ? Math.ceil(100 * state.capture.resistance / state.capture.maxResistance) + '%' : '—')
@@ -336,20 +380,29 @@ async function start() {
       steering: guiding ? 'Guiding hook. Drag or use arrows to take over.' : 'Drag to steer, or use the arrow keys. Touch a creature to latch.',
       latched: 'Lift, then hold again to reel. Let up to ease tension.',
       reeling: 'Pulling home. Slide sideways or use ← and → to swing.',
-      aborted: state.contact ? 'Catch released. The dive has ended.' : 'Returned to the surface.', escaped: 'The catch slipped away.',
+      aborted: state.contact ? 'Catch released. The dive has ended.' :
+        landing?.bank === vergeMooring.id ? 'Returned to Fork Landing.' : 'Returned to the surface.', escaped: 'The catch slipped away.',
       deflected: 'The hook glanced off armor.', broken: 'Chain integrity depleted.',
-      hauled: 'Catch hauled to the surface.'
+      hauled: landing?.bank === vergeMooring.id ? 'Catch hauled to Fork Landing.' : 'Catch hauled to the surface.'
     }
     const capture = state.capture
-    setText(hint, paused ? 'Dive paused.' : terminal ? messages[state.phase] :
+    setText(hint, riding ? 'The chain will run from the Bell at Fork Landing.' : paused ? 'Dive paused.' : terminal ? messages[state.phase] :
       state.threat?.label ?? (capture?.snagged ? 'Load snagged. Slide sideways while pulling to swing clear.' :
       capture?.scraping ? 'Load scraping. Swing while pulling to ease strain.' :
       capture && state.length < .1 && capture.resistance > 0 ? 'Resistance remains. Keep pulling to secure the catch.' : messages[state.phase]))
   }
   const step = 1000 / 30
   function frame(now: number) {
-    if (canPlay() && !paused && !ended(state)) {
+    if (rideStarted !== undefined) {
+      if (motion.checked || now - rideStarted >= 1700) finishRide()
+      else {
+        const bell = bellPosition(now)
+        renderer.draw(state, motion.checked, bell)
+        setText(readings.depth, metres(bell.y - verge.origin.y))
+      }
+    } else if (canPlay() && !paused && !ended(state)) {
       const startTick = state.tick
+      const startMooring = state.mooring
       const elapsed = Math.max(0, now - previous)
       if (!document.hidden && state.phase === 'steering' && Math.hypot(state.velocity.x, state.velocity.y) > 1) {
         scrollFrames.frames++
@@ -368,7 +421,12 @@ async function start() {
       renderer.draw(pose, motion.checked)
       if (startTick !== state.tick) {
         updateReadings()
-        if (ended(state)) survey?.settle(state, hint.textContent ?? phases[state.phase])
+        const terminal = ended(state)
+        const bankChanged = state.mooring?.bank !== startMooring?.bank
+        if (survey && (terminal || bankChanged || state.mooring?.open !== startMooring?.open)) {
+          const docked = bankChanged && run.events().some(event => event.tick > startTick && event.type === 'mooring-docked')
+          survey.checkpoint(state, terminal, docked, hint.textContent ?? phases[state.phase])
+        }
       }
     } else accumulated = 0
     previous = now
@@ -386,17 +444,28 @@ async function start() {
           setText(element(slot + '-effect'), divePartEffects[selected[slot]])
         }
       },
-      launch(profile) {
+      launch(profile, bellRide) {
         const saved = profile.survey!
         seed = saved.seed
         rig = { ...saved.rig }
         const equipped = profile.rewards.map(r => r.item).filter(item => profile.equipped[item.slot] === item.id)
         tuning = surveyRigTuning(rig, equipped, saved.modifier)
-        checkpoint = { capturedIds: saved.captures.map(capture => capture.targetId), integrity: saved.integrity }
-        launch(surveyId !== saved.id)
+        checkpoint = { capturedIds: saved.captures.map(capture => capture.targetId), integrity: saved.integrity,
+          mooring: { open: profile.openMoorings?.includes(vergeMooring.id) ?? false, start: checkpointBank(saved.origin) } }
+        launch(surveyId !== saved.id, bellRide)
         surveyId = saved.id
       },
-      stop() { resetInputs(); paused = true },
+      stop() {
+        rideStarted = undefined
+        rideOverlay.hidden = button('skip-ride').hidden = true
+        resetInputs()
+        paused = true
+      },
+      setCheckpointBlocked(blocked) {
+        if (checkpointBlocked === blocked) return
+        checkpointBlocked = blocked
+        if (!element('station').hidden) updateReadings()
+      },
     }, () => explicitSeed ?? crypto.getRandomValues(new Uint32Array(1))[0])
     await survey.load()
   }

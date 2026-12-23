@@ -12,8 +12,12 @@ export class StaleProfileError extends Error {
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(databaseName, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(slot);
+    // A tab running the town-only build must not attempt backup recovery on a
+    // valid Fork Landing checkpoint. Its version-1 opens now fail before reads.
+    const request = indexedDB.open(databaseName, 2);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(slot)) request.result.createObjectStore(slot);
+    };
     request.onerror = () => reject(request.error);
     let blocked = false;
     request.onblocked = () => {

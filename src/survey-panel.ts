@@ -1,7 +1,8 @@
-import { beginSurvey, contractModifiers, endSurvey, equipItem, lockSurveyEquipment, settleSurvey,
+import { beginSurvey, contractModifiers, discoverMooring, dockSurvey, endSurvey, equipItem, lockSurveyEquipment, settleSurvey,
   stages, unequipSlot, type ContractModifier, type Profile } from './contract.js'
+import { vergeMooring } from './cavern.js'
 import { surveyRigTuning } from './dive-rig.js'
-import type { DiveSnapshot } from './dive.js'
+import type { DiveBank, DiveSnapshot } from './dive.js'
 import { hunts, practiceParts, starterRig, type PracticeRig } from './practice.js'
 import { createProfileStore, StaleProfileError } from './profile-store.js'
 import { describeItem, type Reward } from './rewards.js'
@@ -11,12 +12,17 @@ type View = 'workshop' | 'preview' | 'dive' | 'breach' | 'inspector' | 'failure'
 interface Station {
   selectedRig(): PracticeRig
   restoreRig(rig: PracticeRig): void
-  launch(profile: Profile): void
+  launch(profile: Profile, bellRide: boolean): void
+  setCheckpointBlocked(blocked: boolean): void
   stop(): void
 }
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const button = (id: string) => get<HTMLButtonElement>(id)
+
+export function checkpointBank(origin: { x: number, y: number }): DiveBank {
+  return origin.x === vergeMooring.x && origin.y === vergeMooring.y ? vergeMooring.id : 'town'
+}
 
 function totals(rewards: readonly Reward[]) {
   let xp = 0, tokens = 0
@@ -38,6 +44,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   const storage = get<HTMLDetailsElement>('survey-storage'), loadout = get('dive-loadout')
   const parts = get<HTMLFieldSetElement>('dive-parts'), toggle = get<HTMLInputElement>('dive-toggle')
   const modifier = get<HTMLSelectElement>('survey-modifier'), itemSelect = get<HTMLSelectElement>('survey-item')
+  const departure = get<HTMLSelectElement>('survey-start')
   const trace = button('dive-trace'), traceParent = trace.parentElement!
   const store = createProfileStore()
   let profile: Profile | undefined
@@ -89,10 +96,12 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     const active = survey?.status === 'active'
     const blocked = busy || Boolean(retry)
     const rewards = profile?.rewards ?? []
+    const atLanding = survey && checkpointBank(survey.origin) === vergeMooring.id
     const completed = survey?.targets.filter(id => survey.captures.some(capture => capture.species === id)) ?? []
     panel.dataset.view = view
     title.textContent = { workshop: 'Surface workshop', preview: 'Verge survey', dive: 'Verge survey',
-      breach: 'Surface breach', inspector: 'Haul inspector', failure: 'Back at the winch' }[view]
+      breach: atLanding ? 'Fork Landing' : 'Surface breach', inspector: 'Haul inspector',
+      failure: atLanding ? 'Back at Fork Landing' : 'Back at the winch' }[view]
     progress.textContent = !profile ? '' : [(active || view === 'breach') && survey
       ? completed.length + ' / ' + survey.targets.length + ' objectives' : '',
       view !== 'dive' ? rewards.length + ' banked' : '',
@@ -113,6 +122,13 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
       }))
       if (active) modifier.value = survey.modifier
       get('survey-condition').textContent = contractModifiers[modifier.value as ContractModifier].description
+      const bellOpen = Boolean(profile?.openMoorings?.includes(vergeMooring.id))
+      get('survey-departure').hidden = active || !bellOpen
+      departure.disabled = blocked || active || !bellOpen
+      get('survey-start-hint').textContent = active ? 'Resume from ' + (atLanding ? 'Fork Landing.' : 'the town winch.') :
+        !bellOpen ? 'To open the Bell stop, steer down to the first fork and turn right to Fork Landing.' :
+        departure.value === vergeMooring.id ? 'Ride to Fork Landing. Reel catches back to the Bell to bank them there.' :
+        'Start at the surface. Reel catches back to the winch, or dock at Fork Landing.'
     }
     modifier.disabled = blocked || active
     breach.hidden = view !== 'breach'
@@ -137,13 +153,14 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     action.textContent = retry ? 'Retry' : busy ? profile ? 'Saving…' : 'Loading profile…' : labels[view]
     action.hidden = view === 'dive' && !retry
     action.disabled = busy
-    skip.textContent = active ? 'Continue survey' : 'Preview next survey'
+    skip.textContent = active ? atLanding ? 'Continue from Fork Landing' : 'Continue survey' : 'Preview next survey'
     skip.hidden = view !== 'breach'
     workshop.hidden = view === 'workshop' || view === 'dive'
     retreat.hidden = !active
     skip.disabled = workshop.disabled = retreat.disabled = blocked
     get('dive-station').hidden = view !== 'dive'
     get('dive-station').inert = Boolean(retry)
+    station.setCheckpointBlocked(blocked)
     const resultView = view === 'breach' || view === 'inspector' || view === 'failure'
     const traceHost = resultView ? panel.querySelector('.survey-actions')! : traceParent
     if (trace.parentElement !== traceHost) traceHost.append(trace)
@@ -158,9 +175,9 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     if (next !== 'dive') title.focus()
   }
 
-  function launch() {
+  function launch(bellRide = false) {
     enter('dive')
-    station.launch(profile!)
+    station.launch(profile!, bellRide)
   }
 
   async function load() {
@@ -176,10 +193,12 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
       const survey = profile.survey
       toggle.checked = profile.settings.toggle
       modifier.value = 'standard'
+      departure.value = 'town'
       station.restoreRig(profile.workshopRig ?? survey?.rig ?? starterRig)
       if (survey?.status === 'active' && survey.equipmentLocked) launch()
       else {
-        const status = survey?.status === 'active' ? 'Checkpoint restored. Resume from the winch with your banked hauls.' :
+        const status = survey?.status === 'active' ? 'Checkpoint restored. Resume from ' +
+          (checkpointBank(survey.origin) === vergeMooring.id ? 'Fork Landing' : 'the winch') + ' with your banked hauls.' :
           survey?.status === 'completed' ? 'Survey complete. Your hauls are in storage.' :
           survey?.status === 'retreated' ? 'Survey closed. Your banked hauls are in storage.' : 'Choose a base rig and preview the Verge survey.'
         notice.textContent = [loaded.notice, status].filter(Boolean).join(' ')
@@ -222,6 +241,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   function continueDive() {
     if (profile?.survey?.status !== 'active') {
       modifier.value = 'standard'
+      departure.value = 'town'
       enter('preview')
     } else if (profile.survey.equipmentLocked) launch()
     else void save(lockSurveyEquipment(profile), launch)
@@ -233,7 +253,9 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     if (view === 'workshop') { enter('preview'); return }
     if (view === 'breach') { enter('inspector'); return }
     if (view === 'preview' && profile.survey?.status !== 'active') {
-      void save(beginSurvey(profile, seedForNewSurvey(), station.selectedRig(), modifier.value as ContractModifier), launch)
+      const start = profile.openMoorings?.includes(vergeMooring.id) && departure.value === vergeMooring.id ? vergeMooring.id : 'town'
+      void save(beginSurvey(profile, seedForNewSurvey(), station.selectedRig(), modifier.value as ContractModifier, start),
+        () => launch(start === vergeMooring.id))
     } else continueDive()
   }
 
@@ -245,6 +267,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     void save(endSurvey(profile), () => enter('workshop', 'Retreated. Your banked hauls are safe.'))
   }
   modifier.onchange = refresh
+  departure.onchange = refresh
   parts.addEventListener('change', () => {
     if (!profile || busy || retry) return
     void save({ ...profile, workshopRig: station.selectedRig() }, refresh)
@@ -268,15 +291,30 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   return {
     load,
     live: () => view === 'dive' && !busy && !retry,
-    settle(state: DiveSnapshot, reason: string) {
+    checkpoint(state: DiveSnapshot, terminal: boolean, docked: boolean, reason: string) {
       if (!profile || !profile.survey || view !== 'dive' || busy || retry) return
+      const attempt = profile.survey.attemptId
+      let next = profile
+      if (state.mooring?.open && !profile.openMoorings?.includes(vergeMooring.id)) next = discoverMooring(next, attempt)
+      if (docked) next = dockSurvey(next, attempt)
+      if (!terminal) {
+        if (next === profile) return
+        notice.textContent = 'Saving mooring…'
+        void save(next, () => {
+          notice.textContent = docked ? 'Docked at Fork Landing. Reel catches here to bank them.' :
+            'Fork Landing opened. The Bell can return here on a later survey.'
+        })
+        return
+      }
       const hauled = state.phase === 'hauled'
-      const next = settleSurvey(profile, profile.survey.attemptId, hauled ? 'hauled' : 'failed',
-        state.contact?.targetId, state.integrity)
+      next = settleSurvey(next, attempt, hauled ? 'hauled' : 'failed', state.contact?.targetId, state.integrity, state.mooring?.bank)
       notice.textContent = hauled ? 'Banking haul…' : 'Saving checkpoint…'
       void save(next, () => {
         selection = ''
-        if (hauled) enter('breach', next.survey?.status === 'completed' ? 'Survey complete. All objectives are banked.' : 'Haul saved at the winch.')
+        if (hauled) {
+          const bank = state.mooring?.bank === vergeMooring.id ? 'Fork Landing' : 'the winch'
+          enter('breach', 'Haul saved at ' + bank + '.' + (next.survey?.status === 'completed' ? ' Survey complete. All objectives are banked.' : ''))
+        }
         else enter('failure', reason + ' Your banked hauls and last saved chain integrity are safe.')
       })
     },

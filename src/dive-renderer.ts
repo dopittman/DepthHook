@@ -1,7 +1,7 @@
 import type PhaserAPI from 'phaser'
 import type { Point } from './domain.js'
 import type { DiveSnapshot } from './dive.js'
-import { verge } from './cavern.js'
+import { verge, vergeMooring } from './cavern.js'
 import { tracePath } from './phaser.js'
 import { waterCurrent } from './hook-physics.js'
 import { underwaterPose } from './underwater.js'
@@ -10,7 +10,7 @@ declare const Phaser: typeof PhaserAPI
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
 interface DiveRenderer {
-  draw(state: DiveSnapshot, reducedMotion: boolean): void
+  draw(state: DiveSnapshot, reducedMotion: boolean, ridingBell?: Point): void
   screenToWorld(point: Point): Point
   worldToScreen(point: Point): Point
   visible(point: Point): boolean
@@ -99,6 +99,18 @@ function drawCurrents(ink: PhaserAPI.GameObjects.Graphics, origin: Point, width:
   }
 }
 
+function drawBell(ink: PhaserAPI.GameObjects.Graphics, { x, y }: Point) {
+  const top = y - 24
+  ink.lineStyle(1.6, 0xb8a180).lineBetween(verge.origin.x, verge.origin.y - 6, verge.origin.x, top)
+  ink.lineBetween(verge.origin.x, top, x, top)
+  if (x !== verge.origin.x) ink.fillStyle(0x8c856c).fillCircle(verge.origin.x, top, 3)
+  ink.fillStyle(0x927a54).fillCircle(x, y - 15, 10).fillRect(x - 10, y - 15, 20, 13)
+  ink.lineStyle(2, 0x594e3d).lineBetween(x - 8, y - 9, x - 8, y - 4).lineBetween(x + 8, y - 9, x + 8, y - 4)
+  ink.lineStyle(2, 0xeac48b).strokeCircle(x, y - 14, 4)
+  ink.fillStyle(0x345557).fillCircle(x, y - 14, 3)
+  ink.fillStyle(0xcfa66f).fillRect(x - 13, y - 4, 26, 4)
+}
+
 export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
   await new Promise<void>((resolve, reject) => {
     const script = document.createElement('script')
@@ -120,6 +132,10 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
           for (const { id, image } of images) this.textures.addImage(id, image)
           terrain(this)
           const currents = this.add.graphics()
+          const landing = this.add.graphics()
+          const landingLabel = this.add.text(vergeMooring.x, vergeMooring.y + 13, vergeMooring.name, {
+            fontFamily: 'Georgia, serif', fontSize: '12px', color: '#f1dfbc', backgroundColor: '#1c2825', padding: { x: 4, y: 1 },
+          }).setOrigin(.5, 0)
           const sprites = new Map(verge.creatures.map(target => [
             target.id, this.add.image(target.x, target.y, target.species).setDisplaySize(target.radius * 2, target.radius * 2)
           ]))
@@ -141,7 +157,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               point.y >= origin.y && point.y <= origin.y + height / zoom
           }
           queueMicrotask(() => this.game.loop.sleep())
-          resolve({ worldToScreen, screenToWorld, visible, draw: (state, reduced) => {
+          resolve({ worldToScreen, screenToWorld, visible, draw: (state, reduced, ridingBell) => {
             const resized = width !== host.clientWidth || height !== host.clientHeight
             if (resized) {
               width = Math.max(1, host.clientWidth)
@@ -154,10 +170,11 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               camera.setZoom(zoom * density)
             }
             const w = width / zoom, h = height / zoom
-            const recenter = !previousHook || resized || Math.hypot(previousHook.x - state.hook.x, previousHook.y - state.hook.y) > 100
-            previousHook = state.hook
+            const focus = ridingBell ?? state.hook
+            const recenter = !previousHook || resized || Math.hypot(previousHook.x - focus.x, previousHook.y - focus.y) > 100
+            previousHook = focus
             if (recenter || !reduced) {
-              origin = { x: state.hook.x - w * .5, y: state.hook.y - h * .35 }
+              origin = { x: focus.x - w * .5, y: focus.y - h * .35 }
             } else {
               // A wide stationary window avoids continuous tracking while keeping the hook in view.
               origin.x = clamp(origin.x, state.hook.x - w * .78, state.hook.x - w * .22)
@@ -167,16 +184,33 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             origin.y = clamp(origin.y, 0, Math.max(0, verge.height - h))
             camera.setScroll(origin.x, origin.y)
             drawCurrents(currents, origin, w, h, state.tick, reduced)
+            landing.clear()
+            landingLabel.setVisible(Boolean(state.mooring))
+            if (state.mooring) {
+              const { x, y } = vergeMooring
+              const color = state.mooring.open ? 0xf1bd7d : 0xa99b83
+              landing.fillStyle(0x28362d).fillRect(x - 23, y + 3, 46, 6)
+              landing.lineStyle(2, color).lineBetween(x - 23, y + 3, x + 23, y + 3)
+              landing.lineStyle(2, color).strokeCircle(x, y, 4)
+              for (const side of [-1, 1]) {
+                landing.fillStyle(color).fillRect(x + 20 * side - 2, y - 4, 4, 7)
+              }
+              if (ridingBell) drawBell(landing, ridingBell)
+              else if (state.mooring.bank === vergeMooring.id) drawBell(landing, vergeMooring)
+            }
             const tension = state.capture?.tension ?? 0
             const { chain, angle } = underwaterPose(state, reduced)
-            tracePath(marks.clear().lineStyle(3, 0x151d1b), chain).strokePath()
-            tracePath(marks.lineStyle(1.6, tension > 75 ? 0xf08e66 : 0xd3a776), chain).strokePath()
+            marks.clear()
+            if (!ridingBell) {
+              tracePath(marks.lineStyle(3, 0x151d1b), chain).strokePath()
+              tracePath(marks.lineStyle(1.6, tension > 75 ? 0xf08e66 : 0xd3a776), chain).strokePath()
+            }
             for (const [id, sprite] of sprites) sprite.setVisible(state.targets.some(t => t.id === id))
             for (const t of state.targets) {
               sprites.get(t.species)?.setPosition(t.x, t.y)
               if (state.contact?.targetId === t.id) marks.lineStyle(1.4, 0xd2c39c).strokeCircle(t.x, t.y, t.radius + 3)
             }
-            hook.setPosition(state.hook.x, state.hook.y).setRotation(angle)
+            hook.setPosition(state.hook.x, state.hook.y).setRotation(angle).setVisible(!ridingBell)
             const { renderer, scene } = this.game
             renderer.preRender()
             scene.render(renderer)
@@ -202,7 +236,7 @@ export function makeChart(canvas: HTMLCanvasElement) {
     reset() { explored.clear(); lastKey = '' },
     draw(state: DiveSnapshot) {
       const col = Math.floor(state.hook.x / tileSize), row = Math.floor(state.hook.y / tileSize)
-      const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length].join('/')
+      const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length, state.mooring?.open].join('/')
       if (key === lastKey) return
       lastKey = key
       const cols = rows[0].length
@@ -212,6 +246,10 @@ export function makeChart(canvas: HTMLCanvasElement) {
       const { width, height } = canvas
       const discovered = [...explored]
       const xs = discovered.map(id => id % cols), ys = discovered.map(id => Math.floor(id / cols))
+      if (state.mooring?.open) {
+        xs.push(Math.floor(vergeMooring.x / tileSize), Math.floor(origin.x / tileSize))
+        ys.push(Math.floor(vergeMooring.y / tileSize), Math.floor(origin.y / tileSize))
+      }
       const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys)
       const unit = Math.min(30, width / (maxX - minX + 3), height / (maxY - minY + 3))
       const left = (width - (minX + maxX + 1) * unit) / 2
@@ -232,6 +270,15 @@ export function makeChart(canvas: HTMLCanvasElement) {
       const home = project(origin), hook = project(state.hook)
       context.fillStyle = '#f0dfad'
       context.fillRect(home.x - 3, home.y - 3, 6, 6)
+      if (state.mooring && (state.mooring.open || explored.has(Math.floor(vergeMooring.y / tileSize) * cols + Math.floor(vergeMooring.x / tileSize)))) {
+        const pad = project(vergeMooring)
+        context.save()
+        context.translate(pad.x, pad.y)
+        context.rotate(Math.PI / 4)
+        context.strokeStyle = '#e6b06f'
+        context.strokeRect(-5.5, -5.5, 11, 11)
+        context.restore()
+      }
       context.beginPath()
       context.strokeStyle = '#a6e3cf'
       context.arc(hook.x, hook.y, 4.5, 0, Math.PI * 2)

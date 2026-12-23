@@ -33,6 +33,7 @@ function center(col: number, row: number): Point {
 function creature(id: Species, col: number, row: number, radius: number) {
   return { id, species: id, ...center(col, row), radius }
 }
+export const vergeMooring = { id: 'fork-landing', name: 'Fork Landing', ...center(11, 5), radius: 28 } as const
 export const verge = {
   rows, tileSize, width: rows[0].length * tileSize, height: rows.length * tileSize,
   origin: center(8, 1),

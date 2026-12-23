@@ -5,7 +5,7 @@ import { count, maxSeed, record, requireField, validateRig, stages, contractModi
 import { validateSurveyLedger, type Survey } from './survey.js'
 
 export { stages, contractModifiers, type ContractModifier } from './profile-definitions.js'
-export { beginSurvey, endSurvey, lockSurveyEquipment, settleSurvey, type Survey } from './survey.js'
+export { beginSurvey, discoverMooring, dockSurvey, endSurvey, lockSurveyEquipment, settleSurvey, type Survey } from './survey.js'
 
 const definition = 'verge-three-targets'
 
@@ -49,6 +49,7 @@ interface LegacyProfile extends ProfileData {
 
 export interface Profile extends ProfileData {
   schemaVersion: 3
+  openMoorings?: 'fork-landing'[]
   survey: Survey | null
   surveyHistory: Survey[]
 }

@@ -1,29 +1,35 @@
 import { createHookPhysics } from './hook-physics.js'
-import { canOccupy, clearance, clearSegment, moveHook, verge } from './cavern.js'
+import { canOccupy, clearance, clearSegment, moveHook, verge, vergeMooring } from './cavern.js'
 import { firstContact, ticksPerSecond, type Point, type Species, type Threat } from './domain.js'
 import { between, distance, extendRoute, hookRadius, retractRoute, type ChainRoute } from './dive-route.js'
 
 export type DiveCommand =
   | { tick: number, type: 'steer', x: number, y: number }
   | { tick: number, type: 'swing', x: number }
-  | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' }
+  | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' | 'dock' }
 type Terminal = 'deflected' | 'aborted' | 'escaped' | 'broken' | 'hauled'
 export type DivePhase = 'steering' | 'latched' | 'reeling' | Terminal
 export type DiveTarget = Point & { id: string, species: Species, radius: number }
-export type DiveEvent = { tick: number, type: Terminal | 'grazed' | 'latched' | 'reel-started' | 'reel-stopped' | 'stressed', targetId?: string }
+export type DiveBank = 'town' | typeof vergeMooring.id
+export type DiveEvent = { tick: number, type: Terminal | 'grazed' | 'latched' | 'reel-started' | 'reel-stopped' | 'stressed' | 'mooring-reached' | 'mooring-docked', targetId?: string }
 export type DiveSnapshot = {
   tick: number, phase: DivePhase, hook: Point, velocity: Point, targets: DiveTarget[],
   route: Point[], length: number, reach: number, integrity: number,
   contact: { targetId: string, tick: number } | null,
   capture: { resistance: number, maxResistance: number, tension: number, swing: number, scraping: boolean, snagged: boolean } | null,
   threat: Threat | null,
+  mooring?: { open: boolean, nearby: boolean, bank: DiveBank },
 }
 
 export const baseDiveRig = {
   reach: 1500, reelSpeed: 98, hookPower: 16, tensionLoad: 13, reliefRate: 46,
   safeTension: 78, wearCoefficient: 0.65, penetration: 1, escapeSpeed: 0, bossReliefBonus: 0,
 }
-export interface DiveCheckpoint { capturedIds: readonly string[], integrity: number }
+export interface DiveCheckpoint {
+  capturedIds: readonly string[]
+  integrity: number
+  mooring?: { open: boolean, start: DiveBank }
+}
 export type DivePhysicsVersion = 1 | 2
 export type DiveTuning = Partial<typeof baseDiveRig>
 const traits = {
@@ -35,6 +41,27 @@ const traits = {
 const topSpeed = 195
 const latchAllowance = hookRadius + 4
 const dt = 1 / ticksPerSecond
+
+const landing = { x: vergeMooring.x, y: vergeMooring.y }
+function nearLanding(point: Point) {
+  return distance(point, landing) <= vergeMooring.radius && clearSegment(point, landing)
+}
+function touchesLanding(start: Point, end: Point) {
+  const dx = end.x - start.x, dy = end.y - start.y
+  const squaredLength = dx * dx + dy * dy
+  if (!squaredLength) return nearLanding(start)
+  const along = ((landing.x - start.x) * dx + (landing.y - start.y) * dy) / squaredLength
+  return nearLanding(between(start, end, Math.max(0, Math.min(1, along))))
+}
+
+// Walk only the portion removed by this pull. It may turn several corners in
+// one tick, so sweeping directly between the two tips could cross solid rock.
+function retractedAcrossLanding(previous: ChainRoute, next: ChainRoute) {
+  for (let i = previous.points.length - 1; i >= next.points.length; i--) {
+    if (touchesLanding(previous.points[i], previous.points[i - 1])) return true
+  }
+  return touchesLanding(previous.points[next.points.length - 1], next.points.at(-1)!)
+}
 
 function targetsAt(seed: number, tick: number, version: DivePhysicsVersion): DiveTarget[] {
   return verge.creatures.map((spawn, index) => {
@@ -82,7 +109,7 @@ function validateCommand(command: DiveCommand, tick: number): DiveCommand {
     case 'swing':
       if (axis(command.x)) return { type: command.type, tick: command.tick, x: command.x }
       break
-    case 'reel-start': case 'reel-stop': case 'abort': return { type: command.type, tick: command.tick }
+    case 'reel-start': case 'reel-stop': case 'abort': case 'dock': return { type: command.type, tick: command.tick }
   }
   throw new RangeError('Invalid dive command or control axis')
 }
@@ -103,13 +130,20 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     throw new RangeError('Invalid dive checkpoint')
   }
   const captured = new Set(checkpoint?.capturedIds)
+  const mooring = checkpoint?.mooring
+  if (mooring !== undefined && (!mooring || typeof mooring.open !== 'boolean' ||
+      !(mooring.start === 'town' || (mooring.start === vergeMooring.id && mooring.open)))) {
+    throw new RangeError('Invalid dive checkpoint mooring')
+  }
+  let mooringOpen = mooring?.open ?? false, bank: DiveBank = mooring?.start ?? 'town'
+  const origin = bank === vergeMooring.id ? landing : verge.origin
   let tick = 0, accumulated = 0, integrity = checkpoint?.integrity ?? 100
   function remainingTargets() {
     const all = targetsAt(seed, tick, physicsVersion)
     return captured.size ? all.filter(target => !captured.has(target.id)) : all
   }
   let phase: DivePhase = 'steering', terminal = false
-  let route: ChainRoute = { points: [{ ...verge.origin }], length: 0 }
+  let route: ChainRoute = { points: [{ ...origin }], length: 0 }
   let steer = { x: 0, y: 0 }, velocity = { x: 0, y: 0 }, swingInput = 0
   let targets = remainingTargets(), catchIndex = -1
   let contact: DiveSnapshot['contact'] = null, capture: DiveSnapshot['capture'] = null, threat: Threat | null = null
@@ -130,7 +164,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   if (!Array.isArray(commands)) throw new RangeError('Expected a dive recording command list')
   for (const cmd of commands) enqueue(cmd)
 
-  const physics = physicsVersion === 2 ? createHookPhysics(verge.origin) : null
+  let physics = physicsVersion === 2 ? createHookPhysics(origin) : null
   function dispose() {
     physics?.dispose()
     disposed = true
@@ -147,6 +181,20 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     threat = null
     emit(outcome, targetId)
   }
+  function anchorAtLanding() {
+    route = { points: [{ ...landing }], length: 0 }
+    bank = vergeMooring.id
+  }
+  function dock() {
+    if (phase !== 'steering' || bank === vergeMooring.id || !mooringOpen || !nearLanding(hook())) return
+    anchorAtLanding()
+    steer = velocity = { x: 0, y: 0 }
+    if (physics) {
+      physics.dispose()
+      physics = createHookPhysics(landing)
+    }
+    emit('mooring-docked')
+  }
   function legacyStep() {
     const magnitude = Math.hypot(steer.x, steer.y)
     const scale = topSpeed / Math.max(1, magnitude)
@@ -162,6 +210,10 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     const proposed = extendRoute(route, end, rig.reach).route
     const tip = proposed.points.at(-1)!
     const hit = sweptContact(start, tip, before, targets)
+    if (mooring && !mooringOpen && touchesLanding(start, hit?.hook ?? tip)) {
+      mooringOpen = true
+      emit('mooring-reached')
+    }
     if (!hit) {
       route = proposed
       velocity = physics ? physics.constrain(start, delta, tip) : { x: (tip.x - start.x) / dt, y: (tip.y - start.y) / dt }
@@ -222,7 +274,9 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     const surge = threat?.stage === 'active'
     if (reeling) {
       const drag = capture.snagged ? 0.42 : capture.scraping ? 0.72 : 1
-      route = retractRoute(route, rig.reelSpeed * drag * dt / mass)
+      const retracted = retractRoute(route, rig.reelSpeed * drag * dt / mass)
+      if (mooringOpen && bank === 'town' && retractedAcrossLanding(route, retracted)) anchorAtLanding()
+      else route = retracted
       const remaining = capture.resistance - rig.hookPower * dt / mass
       capture.resistance = remaining < 1e-9 ? 0 : remaining
       const load = rig.tensionLoad * mass + (capture.scraping ? 17 : 0) + (surge ? 95 : 0)
@@ -253,6 +307,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     byTick.delete(tick)
     if (inputs.some(cmd => cmd.type === 'abort')) return finish('aborted')
     for (const cmd of inputs) {
+      if (cmd.type === 'dock') dock()
       if (cmd.type === 'steer' && phase === 'steering') steer = { x: cmd.x, y: cmd.y }
       if (cmd.type === 'reel-start' && phase === 'latched') { phase = 'reeling'; emit('reel-started') }
       if (cmd.type === 'reel-stop' && phase === 'reeling') { phase = 'latched'; swingInput = 0; emit('reel-stopped') }
@@ -268,6 +323,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       tick, phase, hook: { ...hook() }, velocity: { ...velocity }, route: route.points.map(p => ({ ...p })),
       length: route.length, reach: rig.reach, integrity, targets: targets.map(t => ({ ...t })),
       contact: contact && { ...contact }, capture: capture && { ...capture }, threat: threat && { ...threat },
+      ...(mooring && { mooring: { open: mooringOpen, nearby: nearLanding(hook()), bank } }),
     }
   }
   function advance(ms: number) {

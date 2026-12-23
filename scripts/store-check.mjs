@@ -20,7 +20,7 @@ try {
       window.rig = (await import('/practice.js')).starterRig;
       window.readOrReplace = async (key, replacement) => {
         const db = await new Promise((resolve, reject) => {
-          const open = indexedDB.open('gravehook-profile', 1);
+          const open = indexedDB.open('gravehook-profile');
           open.onsuccess = () => resolve(open.result);
           open.onerror = () => reject(open.error);
         });
@@ -38,6 +38,42 @@ try {
       };
     });
   }));
+  // Upgrade an existing S5 slot in place. A still-open S5 game explicitly
+  // opens database version 1 on every read, including its recovery path.
+  const historical = await browser.newPage();
+  await historical.goto(first.url());
+  const upgraded = await historical.evaluate(async () => {
+    const model = await import('/contract.js');
+    const store = (await import('/profile-store.js')).createProfileStore();
+    const survey = model.beginSurvey(model.freshProfile(), 42);
+    const old = model.settleSurvey(survey, survey.survey.attemptId, 'hauled', 'wisp', 95);
+    delete old.survey.captures[0].bank;
+    old.revision = 17;
+    await new Promise((resolve, reject) => {
+      const open = indexedDB.open('gravehook-profile', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('checkpoint');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const tx = open.result.transaction('checkpoint', 'readwrite');
+        const slot = tx.objectStore('checkpoint');
+        slot.put(old, 'primary');
+        slot.put(old, 'backup');
+        slot.put(old.revision, 'revision');
+        tx.oncomplete = () => { open.result.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+    const current = await store.load();
+    const oldOpenError = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('gravehook-profile', 1);
+      open.onsuccess = () => { open.result.close(); reject(Error('Older game reopened the slot')); };
+      open.onerror = () => resolve(open.error.name);
+    });
+    return { old, current, oldOpenError };
+  });
+  assert.deepEqual(upgraded.current.profile, upgraded.old);
+  assert.equal(upgraded.oldOpenError, 'VersionError');
+  await historical.close();
   const [fresh, peer] = await Promise.all([first, second].map(page => page.evaluate(async () => {
     window.session = (await store.load()).profile;
     return session;
