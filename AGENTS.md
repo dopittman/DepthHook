@@ -12,9 +12,13 @@ Specialists may send each other focused questions when peer messaging is availab
 
 Return a short handoff with the result, changed paths or evidence, checks actually run and remaining blockers. The main thread verifies the combined change against the acceptance criteria. For work spanning sessions, update the existing project issue or local milestone note with accepted decisions, current owner, next action and outstanding checks. Use only destinations authorized for updates.
 
+## Current design and assignments
+
+Use `Docs/GRAVEHOOK_Game_Design_Document_v1.1.md` and `Docs/GRAVEHOOK_Development_Plan_v1.1.md`. The code audit is in `Docs/Mechanics_Migration.md`. Log autonomous project choices in `AgentDecisions.md` and proceed. The primary owns these shared records and milestone gates. Gameplay owns deterministic steering, obstacles and chain geometry. UI/renderer owners consume world-space snapshots and emit tick-stamped commands. Verify independently at 30 and 60 fps and on portrait input. Keep human playtest evidence separate from automated checks.
+
 ## Gravehook checkpoint
 
-Use the repository root containing package.json and Docs/GRAVEHOOK_Development_Plan.md. Node.js 22+ and npm are required. On a fresh checkout run `npm ci` and `npx playwright install chromium`.
+Use the repository root containing package.json and Docs/GRAVEHOOK_Development_Plan_v1.1.md. Node.js 22+ and npm are required. On a fresh checkout run `npm ci` and `npx playwright install chromium`.
 
 - `npm start` builds the browser scene and serves it at http://127.0.0.1:4173/.
 - `npm run build` compiles the TypeScript project and copies the site assets into dist/.
