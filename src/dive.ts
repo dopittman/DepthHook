@@ -1,3 +1,4 @@
+import { createHookPhysics } from './hook-physics.js'
 import { canOccupy, clearance, clearSegment, moveHook, verge } from './cavern.js'
 import { firstContact, ticksPerSecond, type Point, type Species, type Threat } from './domain.js'
 import { between, distance, extendRoute, hookRadius, retractRoute, type ChainRoute } from './dive-route.js'
@@ -22,6 +23,7 @@ const baseRig = {
   reach: 1500, reelSpeed: 98, hookPower: 16, tensionLoad: 13, reliefRate: 46,
   safeTension: 78, wearCoefficient: 0.65, penetration: 1, escapeSpeed: 0,
 }
+export type DivePhysicsVersion = 1 | 2
 export type DiveTuning = Partial<typeof baseRig>
 const traits = {
   wisp: { mass: 1, resistance: 80, armor: 1 },
@@ -33,11 +35,17 @@ const topSpeed = 195
 const latchAllowance = hookRadius + 4
 const dt = 1 / ticksPerSecond
 
-function targetsAt(seed: number, tick: number): DiveTarget[] {
+function targetsAt(seed: number, tick: number, version: DivePhysicsVersion): DiveTarget[] {
   return verge.creatures.map((spawn, index) => {
     const period = 132 + index * 32
     const cycle = ((seed + tick + index * 37) % period) / period
     const drift = (4 * Math.abs(cycle - 0.5) - 1) * (9 + index)
+    if (version === 2) {
+      const bobPeriod = 86 + index * 14
+      const halfWave = Math.abs(2 * ((seed + tick + index * 19) % bobPeriod) / bobPeriod - 1)
+      const bob = (2 * halfWave * halfWave * (3 - 2 * halfWave) - 1) * (4 + index)
+      return { ...spawn, ...moveHook(spawn, { x: drift, y: bob }, spawn.radius) }
+    }
     const p = { x: spawn.x + drift, y: spawn.y }
     return { ...spawn, ...(canOccupy(p, hookRadius) ? p : {}) }
   })
@@ -78,7 +86,8 @@ function validateCommand(command: DiveCommand, tick: number): DiveCommand {
   throw new RangeError('Invalid dive command or control axis')
 }
 
-export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [], tuning: DiveTuning = {}) {
+export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [], tuning: DiveTuning = {}, physicsVersion: DivePhysicsVersion = 2) {
+  if (physicsVersion !== 1 && physicsVersion !== 2) throw new RangeError('Invalid dive physics version')
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid dive seed')
   if (!tuning || typeof tuning !== 'object' || Array.isArray(tuning)) throw new RangeError('Invalid dive tuning')
   for (const [key, value] of Object.entries(tuning)) {
@@ -90,14 +99,16 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   let phase: DivePhase = 'steering', terminal = false
   let route: ChainRoute = { points: [{ ...verge.origin }], length: 0 }
   let steer = { x: 0, y: 0 }, velocity = { x: 0, y: 0 }, swingInput = 0
-  let targets = targetsAt(seed, tick), catchIndex = -1
+  let targets = targetsAt(seed, tick, physicsVersion), catchIndex = -1
   let contact: DiveSnapshot['contact'] = null, capture: DiveSnapshot['capture'] = null, threat: Threat | null = null
   let nextAttack = 0, bossPhase: 1 | 2 = 1
   let latchOffset = { x: 0, y: 0 }, latchLength = 0
   const byTick = new Map<number, DiveCommand[]>(), history: DiveCommand[] = [], events: DiveEvent[] = []
 
+  let disposed = false
   const hook = () => route.points.at(-1)!
   function enqueue(input: DiveCommand) {
+    if (disposed) throw new Error('Dive run disposed')
     const cmd = validateCommand(input, tick)
     const batch = byTick.get(cmd.tick) ?? []
     batch.push(cmd)
@@ -107,30 +118,41 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   if (!Array.isArray(commands)) throw new RangeError('Expected a dive recording command list')
   for (const cmd of commands) enqueue(cmd)
 
+  const physics = physicsVersion === 2 ? createHookPhysics(verge.origin) : null
+  function dispose() {
+    physics?.dispose()
+    disposed = true
+  }
+
   function emit(type: DiveEvent['type'], targetId = contact?.targetId) {
     events.push(targetId ? { type, tick, targetId } : { type, tick })
   }
   function finish(outcome: Terminal, targetId = contact?.targetId) {
     phase = outcome
     terminal = true
+    physics?.dispose()
     velocity = { x: 0, y: 0 }
     threat = null
     emit(outcome, targetId)
   }
-  function steerHook(before: DiveTarget[]) {
+  function legacyStep() {
     const magnitude = Math.hypot(steer.x, steer.y)
     const scale = topSpeed / Math.max(1, magnitude)
     const desired = { x: steer.x * scale, y: steer.y * scale }
     const change = distance(velocity, desired)
     if (change > 0) velocity = between(velocity, desired, Math.min(1, (magnitude ? 960 : 1250) * dt / change))
+    return { x: velocity.x * dt, y: velocity.y * dt }
+  }
+  function steerHook(before: DiveTarget[]) {
     const start = hook()
-    const end = moveHook(start, { x: velocity.x * dt, y: velocity.y * dt })
+    const delta = physics ? physics.step(start, steer, tick) : legacyStep()
+    const end = moveHook(start, delta)
     const proposed = extendRoute(route, end, rig.reach).route
     const tip = proposed.points.at(-1)!
     const hit = sweptContact(start, tip, before, targets)
     if (!hit) {
       route = proposed
-      velocity = { x: (tip.x - start.x) / dt, y: (tip.y - start.y) / dt }
+      velocity = physics ? physics.constrain(start, delta, tip) : { x: (tip.x - start.x) / dt, y: (tip.y - start.y) / dt }
       return
     }
     route = extendRoute(route, hit.hook, rig.reach).route
@@ -142,6 +164,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     latchOffset = { x: target.x - hook().x, y: target.y - hook().y }
     steer = velocity = { x: 0, y: 0 }
     phase = 'latched'
+    physics?.dispose()
     contact = { targetId: target.id, tick }
     capture = { resistance: stats.resistance, maxResistance: stats.resistance, tension: 0, swing: 0, scraping: false, snagged: false }
     nextAttack = tick + 60 + 29
@@ -224,7 +247,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       if (cmd.type === 'swing' && phase === 'reeling') swingInput = cmd.x
     }
     const before = targets
-    targets = targetsAt(seed, tick)
+    targets = targetsAt(seed, tick, physicsVersion)
     if (phase === 'steering') steerHook(before)
     else pull()
   }
@@ -236,11 +259,12 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     }
   }
   function advance(ms: number) {
+    if (disposed) throw new Error('Dive run disposed')
     if (!Number.isFinite(ms) || ms < 0) throw new RangeError('Frame duration must be finite and nonnegative')
     accumulated += ms * ticksPerSecond
     while (accumulated >= 1000 && !terminal) { step(); accumulated -= 1000 }
     if (terminal) accumulated = 0
     return snapshot()
   }
-  return { snapshot, advance, enqueue, events: () => events.map(e => ({ ...e })), commands: () => history.map(c => ({ ...c })) }
+  return { snapshot, advance, enqueue, dispose, events: () => events.map(e => ({ ...e })), commands: () => history.map(c => ({ ...c })) }
 }

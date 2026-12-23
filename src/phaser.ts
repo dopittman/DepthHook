@@ -1,9 +1,16 @@
 import type PhaserAPI from 'phaser'
 import { chainPoints, chainColor, spoolSpoke, creatureArt, contactHalo } from './chain.js'
-import type { Snapshot } from './domain.js'
+import type { Point, Snapshot } from './domain.js'
 import type { ShaftAssets, ShaftRenderer } from './renderer.js'
 
 declare const Phaser: typeof PhaserAPI
+
+export function tracePath(graphics: PhaserAPI.GameObjects.Graphics, points: readonly Point[]) {
+  graphics.beginPath()
+  if (points.length) graphics.moveTo(points[0].x, points[0].y)
+  for (let i = 1; i < points.length; i++) graphics.lineTo(points[i].x, points[i].y)
+  return graphics
+}
 
 export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<ShaftRenderer> {
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -46,7 +53,7 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
             draw: (state: Snapshot) => {
               const halo = contactHalo(state)
               marks.clear().lineStyle(2, chainColor(state))
-              marks.strokePoints(chainPoints(state, motion.matches))
+              tracePath(marks, chainPoints(state, motion.matches)).strokePath()
               const spoke = spoolSpoke(state)
               marks.lineStyle(2, 0xeed6a1).lineBetween(180, 22, spoke.x, spoke.y)
               marks.lineStyle(2, amber)

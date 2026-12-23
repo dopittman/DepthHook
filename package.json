@@ -19,7 +19,8 @@
     "typescript": "6.0.3"
   },
   "dependencies": {
-    "phaser": "3.90.0",
+    "@dimforge/rapier2d-compat": "0.21.0",
+    "phaser": "4.3.0",
     "pixi.js": "8.24.0"
   }
 }

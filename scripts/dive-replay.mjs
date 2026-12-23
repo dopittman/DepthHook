@@ -7,12 +7,13 @@ import { createDiveRun } from '../dist/dive.js';
 export function replayDive(recording, fps) {
   const { seed, commands, tuning, endTick } = recording;
   assert.ok(Number.isSafeInteger(endTick) && endTick >= 0, 'Invalid recording end tick');
-  const run = createDiveRun(seed, commands, tuning);
+  const run = createDiveRun(seed, commands, tuning, recording.version);
   const frames = Math.ceil(endTick * fps / 30);
   for (let i = 0; i < frames; i++) run.advance(1000 / fps);
   const snapshot = run.snapshot();
   assert.equal(snapshot.tick, endTick, recording.id + ' end tick');
   assert.deepEqual(run.events(), recording.expectedEvents, recording.id + ' event history');
+  run.dispose();
   return snapshot;
 }
 
@@ -30,7 +31,7 @@ export function verifyDiveRecordings() {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2]) {
     const trace = JSON.parse(await readFile(process.argv[2], 'utf8'));
-    assert.equal(trace.version, 1);
+    assert.ok(trace.version === 1 || trace.version === 2, 'Unknown dive trace version');
     assert.equal(trace.ticksPerSecond, 30);
     assert.equal(trace.region, 'fractured-verge');
     const recording = { ...trace, id: 'exported dive', expectedEvents: trace.events };

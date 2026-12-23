@@ -12,7 +12,7 @@ try {
   for (const touch of [false, true]) {
     const page = await browser.newPage({
       viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 800 }, hasTouch: touch,
-      reducedMotion: 'reduce',
+      reducedMotion: touch ? 'reduce' : 'no-preference',
     });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -109,13 +109,15 @@ try {
     await page.locator('#dive-trace').click();
     const file = await downloaded;
     const trace = JSON.parse(await readFile(await file.path(), 'utf8'));
+    assert.equal(trace.version, 2);
+    assert.equal(await page.evaluate(() => Phaser.VERSION), '4.3.0');
     assert.deepEqual(trace.snapshot, current);
     assert.ok(trace.scrollingFrames.frames > 0 && trace.scrollingFrames.elapsedMs > 0);
     assert.ok(trace.commands.some(c => c.type === 'swing' && c.x > 0));
     assert.match(file.suggestedFilename(), /gravehook-verge-42-tick-/);
 
     for (const fps of [30, 60]) {
-      const run = createDiveRun(trace.seed, trace.commands, trace.tuning);
+      const run = createDiveRun(trace.seed, trace.commands, trace.tuning, trace.version);
       for (let frame = 0; frame < current.tick * fps / 30; frame++) run.advance(1000 / fps);
       assert.deepEqual(run.snapshot(), current);
       assert.deepEqual(run.events(), trace.events);

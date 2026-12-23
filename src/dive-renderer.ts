@@ -2,6 +2,9 @@ import type PhaserAPI from 'phaser'
 import type { Point } from './domain.js'
 import type { DiveSnapshot } from './dive.js'
 import { verge } from './cavern.js'
+import { tracePath } from './phaser.js'
+import { waterCurrent } from './hook-physics.js'
+import { underwaterPose } from './underwater.js'
 
 declare const Phaser: typeof PhaserAPI
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
@@ -34,7 +37,7 @@ function terrain(scene: PhaserAPI.Scene) {
       if (grain % 2) {
         const fracture = [{ x: x + 1, y: y + 8 + grain }, { x: x + 11, y: y + 4 + grain },
           { x: x + 18, y: y + 5 + grain }, { x: x + 28 + grain / 2, y: y + grain - 3 }]
-        ink.lineStyle(1.5, 0x37433c, .8).strokePoints(fracture)
+        tracePath(ink.lineStyle(1.5, 0x37433c, .8), fracture).strokePath()
       }
       const edge = (x1: number, y1: number, x2: number, y2: number) => {
         const inwardX = Math.sign(x + size / 2 - (x1 + x2) / 2)
@@ -46,8 +49,8 @@ function terrain(scene: PhaserAPI.Scene) {
           { x: b.x + (10 + grain / 2) * inwardX, y: b.y + (10 + grain / 2) * inwardY },
           { x: a.x + (6 + grain / 3) * inwardX, y: a.y + (6 + grain / 3) * inwardY },
           { x: x1 + 6 * inwardX, y: y1 + 6 * inwardY }]
-        ink.fillStyle(0x34433b).fillPoints(band, true)
-        ink.lineStyle(1, 0x64705f).strokePoints(band.slice(2))
+        tracePath(ink.fillStyle(0x34433b), band).closePath().fillPath()
+        tracePath(ink.lineStyle(1, 0x64705f), band.slice(2)).strokePath()
         ink.lineStyle(2.4, 0x71816c).lineBetween(x1, y1, x2, y2)
       }
       if (rows[row - 1]?.[col] === '.') edge(x, y, x + size, y)
@@ -72,6 +75,30 @@ function terrain(scene: PhaserAPI.Scene) {
   scene.add.image(0, 0, 'verge-terrain').setOrigin(0)
 }
 
+function drawCurrents(ink: PhaserAPI.GameObjects.Graphics, origin: Point, width: number, height: number, tick: number, reduced: boolean) {
+  ink.clear()
+  const { tileSize, rows } = verge
+  const endRow = Math.min(rows.length, Math.ceil((origin.y + height) / tileSize))
+  const endCol = Math.min(rows[0].length, Math.ceil((origin.x + width) / tileSize))
+  for (let row = Math.floor(origin.y / tileSize); row < endRow; row++) {
+    for (let col = Math.floor(origin.x / tileSize); col < endCol; col++) {
+      if (rows[row][col] !== '.') continue
+      const seed = 31 * row + 17 * col
+      const center = { x: (col + .5) * tileSize + seed % 11 - 5, y: (row + .5) * tileSize + seed % 9 - 4 }
+      const flow = waterCurrent(center, reduced ? 0 : tick)
+      const speed = Math.hypot(flow.x, flow.y)
+      if (speed < 1) continue
+      const dx = flow.x / speed, dy = flow.y / speed
+      const progress = reduced ? .5 : (tick + seed) % 90 / 90
+      const alpha = Math.min(.52, speed / 60) * Math.sin(progress * Math.PI)
+      const x = center.x + (progress - .5) * 14 * dx, y = center.y + (progress - .5) * 14 * dy
+      const length = Math.min(10, 3 + speed / 5)
+      ink.lineStyle(1.2, 0x91c1ad, alpha).lineBetween(x - length * dx, y - length * dy, x, y)
+      ink.lineBetween(x, y, x - 3 * dx - 2 * dy, y - 3 * dy + 2 * dx)
+    }
+  }
+}
+
 export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
   await new Promise<void>((resolve, reject) => {
     const script = document.createElement('script')
@@ -92,6 +119,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
         try {
           for (const { id, image } of images) this.textures.addImage(id, image)
           terrain(this)
+          const currents = this.add.graphics()
           const sprites = new Map(verge.creatures.map(target => [
             target.id, this.add.image(target.x, target.y, target.species).setDisplaySize(target.radius * 2, target.radius * 2)
           ]))
@@ -138,14 +166,16 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             origin.x = clamp(origin.x, 0, Math.max(0, verge.width - w))
             origin.y = clamp(origin.y, 0, Math.max(0, verge.height - h))
             camera.setScroll(origin.x, origin.y)
+            drawCurrents(currents, origin, w, h, state.tick, reduced)
             const tension = state.capture?.tension ?? 0
-            marks.clear().lineStyle(3, 0x151d1b).strokePoints(state.route)
-            marks.lineStyle(1.6, tension > 75 ? 0xf08e66 : 0xd3a776).strokePoints(state.route)
+            const { chain, angle } = underwaterPose(state, reduced)
+            tracePath(marks.clear().lineStyle(3, 0x151d1b), chain).strokePath()
+            tracePath(marks.lineStyle(1.6, tension > 75 ? 0xf08e66 : 0xd3a776), chain).strokePath()
             for (const t of state.targets) {
               sprites.get(t.species)?.setPosition(t.x, t.y)
               if (state.contact?.targetId === t.id) marks.lineStyle(1.4, 0xd2c39c).strokeCircle(t.x, t.y, t.radius + 3)
             }
-            hook.setPosition(state.hook.x, state.hook.y)
+            hook.setPosition(state.hook.x, state.hook.y).setRotation(angle)
             const { renderer, scene } = this.game
             renderer.preRender()
             scene.render(renderer)

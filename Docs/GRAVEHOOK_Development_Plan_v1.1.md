@@ -379,3 +379,13 @@ Open `/` for the rewardless dive. The fork wraps around a masonry island, rejoin
 **Boss tuning.** The first hardware candidate uses mass 2.0. On the deep route, a scripted swing and timed release hauled it in 43.8 seconds, while uninterrupted holding broke the chain in 7.6 seconds. Compare this with the starting prototype reference of 26–29 seconds in the player test.
 
 **Resume.** The next dependency is the S4 rewardless playtest described above. Use its observations to tune controls and sightlines. S5 then moves the two tagged save profiles onto the shared-map dive and checks balances and interruption points. S6 introduces the first reachable mooring and the Bell after that gate.
+
+### Steering feel and engine upgrade
+
+The player found steering good but rigid, could follow the chain home, and wanted to try the other fork. This feedback applies to the first steering build. The revised build uses Phaser 4.3.0 for the dive and cast scenes and Rapier 2D 0.21.0 for hook motion. Both libraries ship with the local build.
+
+The hook accelerates and changes direction under thrust and drag. The winch brakes a released input. Flow is weakest at the surface, pushes across the first fork and runs in opposite directions in the deeper channels. Creatures bob during approach. Loose chain spans bow with the visible current and draw taut while reeling. Collision-checked bends still determine reach and the way home. Reduced motion keeps static current direction cues.
+
+New traces use movement version 2. The seven original version 1 recordings remain playable with their original movement. Corresponding version 2 recordings cover both forks, contact, release, escape and haul. In the new seed-42 Wisp recording, the hook latches on tick 42 and hauls on tick 192. Continue S4 with this build to judge the revised steering on Mac and iPhone.
+
+**Verification.** All 57 unit tests passed. Desktop keyboard and portrait Chromium touch each hauled a Wisp and replayed the downloaded trace at 30 and 60 fps. The cast, workshop, storage and equipment gates passed on the upgraded build. The LAN build loaded both engines from local assets and recovered after an interrupted Rapier download. Physical iPhone feel on this revision is still open.

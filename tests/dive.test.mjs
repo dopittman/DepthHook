@@ -6,7 +6,7 @@ import { canOccupy, clearSegment, verge } from '../dist/cavern.js'
 import { maxRoutePoints, routeLength } from '../dist/dive-route.js'
 
 const tickMs = 1000 / 30
-const fixture = id => diveRecordings.find(f => f.id === id)
+const fixture = id => diveRecordings.find(f => f.id === id + '-v2')
 function assertChain(s) {
   assert.deepEqual(s.route[0], verge.origin)
   assert.deepEqual(s.route.at(-1), s.hook)
@@ -20,8 +20,8 @@ function assertChain(s) {
 test('versioned recordings reproduce every tick, obstacle bend and event at 30 and 60 fps', () => {
   assert.equal(new Set(diveRecordings.map(f => f.id)).size, diveRecordings.length)
   for (const f of diveRecordings) {
-    assert.equal(f.version, 1)
-    const a = createDiveRun(f.seed, f.commands, f.tuning), b = createDiveRun(f.seed, f.commands, f.tuning)
+    assert.equal(f.version, f.id.endsWith('-v2') ? 2 : 1)
+    const a = createDiveRun(f.seed, f.commands, f.tuning, f.version), b = createDiveRun(f.seed, f.commands, f.tuning, f.version)
     for (let t = 1; t <= f.endTick; t++) {
       const previous = a.snapshot(), next = a.advance(tickMs)
       assert.deepEqual(b.advance(tickMs / 2), previous)
@@ -35,30 +35,33 @@ test('versioned recordings reproduce every tick, obstacle bend and event at 30 a
     assert.equal(a.snapshot().tick, f.endTick)
     assert.deepEqual(a.events(), f.expectedEvents)
     assert.deepEqual(b.events(), f.expectedEvents)
+    a.dispose()
+    b.dispose()
   }
 })
 
 test('neutral input brakes; a reel press during steering cannot carry through a latch', () => {
   const r = createDiveRun(42, [{ tick: 1, type: 'steer', x: 0, y: 1 }, { tick: 9, type: 'steer', x: 0, y: 0 }])
   const full = r.advance(8 * tickMs)
-  assert.equal(full.velocity.y, 195)
+  assert.ok(full.velocity.y > 100 && full.velocity.y < 170, 'thrust builds momentum over several ticks')
   const coast = r.advance(tickMs)
-  assert.ok(coast.hook.y > full.hook.y && coast.velocity.y < 195)
+  assert.ok(coast.hook.y > full.hook.y && coast.velocity.y < full.velocity.y)
   const still = r.advance(15 * tickMs)
   assert.deepEqual(still.hook, r.advance(1000).hook)
   const f = fixture('verge-grazing-touch')
-  const held = createDiveRun(42, [...f.commands, { tick: 42, type: 'reel-start' }])
+  const held = createDiveRun(42, [...f.commands, { tick: f.endTick, type: 'reel-start' }])
   assert.equal(held.advance(3000).phase, 'latched')
   assert.deepEqual(held.events(), f.expectedEvents)
+  r.dispose()
 })
 
 test('haul requires zero resistance and zero routed distance, with wear settled first', () => {
   const f = fixture('verge-steer-and-haul')
-  const atSurface = createDiveRun(42, f.commands, { reelSpeed: 10000 }).advance(38 * tickMs)
+  const atSurface = createDiveRun(42, f.commands, { reelSpeed: 10000 }).advance(43 * tickMs)
   assert.equal(atSurface.length, 0)
   assert.ok(atSurface.capture.resistance > 0)
   assert.equal(atSurface.phase, 'reeling')
-  const atDepth = createDiveRun(42, f.commands, { hookPower: 10000 }).advance(38 * tickMs)
+  const atDepth = createDiveRun(42, f.commands, { hookPower: 10000 }).advance(43 * tickMs)
   assert.ok(atDepth.length > 0)
   assert.equal(atDepth.capture.resistance, 0)
   assert.equal(atDepth.phase, 'reeling')

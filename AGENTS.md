@@ -26,6 +26,8 @@ Use the repository root with package.json. Install Node.js 22+, run `npm ci` and
 - `npm run check` verifies the integrated browser dive, checkpoint store and banked workshop journey. Chromium and local loopback are required.
 - `npm run check:cast` runs the historical renderer/recording comparison while the cast workshop remains available. Use Git tag `p2.4-cast-and-reel` to reproduce the exact migration baseline. Preserve the two P2.4 saves under `Docs/Fixtures/` for S5.
 
+The current engine pins Phaser 4.3.0 and Rapier 2D 0.21.0. Package both locally for the browser; Node replay loads the same Rapier package. Keep movement at the domain’s 30 Hz step, send renderer-only water/chain motion through the reduced-motion path, and dispatch trace playback by its recorded version.
+
 ## Historical cast checkpoints
 
 The first contact checkpoint is fixture verge-first-cast v1, seed 42, cast on tick 1 toward (180, 500). Both scene and replay must latch wisp-shallow at tick 12 and return identical terminal snapshots. src/domain.ts owns contact selection. src/run.ts consumes elapsed time at 30 simulation ticks/second. src/scene.ts reads snapshots and emits world-space commands. The development plan records the milestone, outstanding checks and next owner.

@@ -229,6 +229,7 @@ async function start() {
     seed = (seed + 1) >>> 0
     rig = { ...selected }
     tuning = diveRigTuning(rig)
+    run.dispose()
     run = createDiveRun(seed, [], tuning)
     state = run.snapshot()
     before = state
@@ -245,7 +246,7 @@ async function start() {
   restart.onclick = startNext
   fit.onclick = startNext
   function trace() {
-    return { version: 1, region: 'fractured-verge', ticksPerSecond: 30, seed, rig: { ...rig }, tuning: { ...tuning },
+    return { version: 2, region: 'fractured-verge', ticksPerSecond: 30, seed, rig: { ...rig }, tuning: { ...tuning },
       commands: run.commands().filter(c => c.tick <= state.tick), events: run.events(), endTick: state.tick,
       snapshot: run.snapshot(), scrollingFrames: { ...scrollFrames } }
   }
