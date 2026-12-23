@@ -21,6 +21,7 @@ const resistance = document.querySelector<HTMLElement>('#resistance')!;
 const tension = document.querySelector<HTMLElement>('#tension')!;
 const integrity = document.querySelector<HTMLElement>('#integrity')!;
 const abort = document.querySelector<HTMLButtonElement>('[data-testid="abort"]')!;
+const pause = document.querySelector<HTMLButtonElement>('[data-testid="pause"]')!;
 const cast = document.querySelector<HTMLButtonElement>('[data-testid="cast"]')!;
 const toggleMode = document.querySelector<HTMLInputElement>('[data-testid="reel-toggle"]')!;
 const aimTarget = document.querySelector<HTMLSelectElement>('#aim-target')!;
@@ -65,7 +66,9 @@ let activeEncounter: EncounterTuning = {};
 updateAimTargets();
 let stopFrames: (() => void) | undefined;
 let commandsInUse: GameCommand[] = [];
-let playingRecording = false;
+let fromRecording = false;
+let paused = false;
+let abortPending = false;
 let castPointer: number | null = null;
 let focusReelOnLatch = false;
 let reelInput: number | string | null = null;
@@ -108,7 +111,7 @@ function captureMessage(s: Snapshot) {
 function render(s: Snapshot) {
   const frame = run.renderFrame();
   renderer.draw(renderPose(s, frame.previous, frame.fraction));
-  drawAudio(s);
+  drawAudio(s, paused);
   tick.textContent = String(s.tick);
   saveTrace.disabled = s.tick === 0;
   phase.textContent = s.phase;
@@ -117,8 +120,13 @@ function render(s: Snapshot) {
   tension.textContent = s.capture?.tension.toFixed(1) ?? '—';
   integrity.textContent = s.capture?.integrity.toFixed(1) ?? '—';
   const canReel = s.phase === 'latched' || s.phase === 'reeling';
+  const playingRecording = fromRecording && run.isActive();
   if (!canReel) reelInput = null;
-  abort.disabled = playingRecording || (!canReel && s.phase !== 'casting');
+  abort.disabled = playingRecording || abortPending || (!canReel && s.phase !== 'casting');
+  pause.disabled = playingRecording || abortPending || !canReel;
+  const pauseLabel = paused ? 'Resume' : 'Pause';
+  if (pause.textContent !== pauseLabel) pause.textContent = pauseLabel;
+  replay.disabled = replayReel.disabled = paused || abortPending || (!fromRecording && !canCast(s));
   cast.disabled = !canCast(s);
   aimTarget.disabled = cast.disabled;
   practice.disabled = contractMode ? !contract?.canConfigure() : cast.disabled;
@@ -132,20 +140,20 @@ function render(s: Snapshot) {
   threat.hidden = !cue;
   const threatLabel = cue ? `${cue.stage === 'warning' ? 'Incoming' : 'Active'} · ${cue.label}${cue.bossPhase === 2 ? ' · Phase 2' : ''}` : '';
   if (threat.textContent !== threatLabel) threat.textContent = threatLabel;
-  reel.disabled = playingRecording || !canReel;
-  reel.setAttribute('aria-pressed', String(s.phase === 'reeling'));
+  reel.disabled = paused || abortPending || playingRecording || !canReel;
+  reel.setAttribute('aria-pressed', String(!paused && s.phase === 'reeling'));
   const reelLabel = toggleMode.checked ? (s.phase === 'reeling' ? 'Stop reeling' : 'Start reeling') : 'Hold to reel';
   if (reel.textContent !== reelLabel) reel.textContent = reelLabel;
-  const message = captureMessage(s);
+  const message = paused ? 'Cast paused.' : captureMessage(s);
   if (result.value !== message) result.value = message;
 }
 
 function advance(elapsedMs: number) {
   state = run.advance(elapsedMs);
+  if (isTerminal(state.phase)) abortPending = false;
   const active = run.isActive();
   if (!active) {
     stopFrames = undefined;
-    playingRecording = false;
   }
   render(state);
   if (focusReelOnLatch && (state.phase === 'latched' || state.phase === 'reeling')) {
@@ -158,11 +166,13 @@ function advance(elapsedMs: number) {
 
 function start(seed: number, commands: readonly GameCommand[], recording = false, encounter: EncounterTuning = tuning) {
   stopFrames?.();
+  paused = false;
+  abortPending = false;
   focusReelOnLatch = false;
   castPointer = null;
   reelInput = null;
   commandsInUse = [...commands];
-  playingRecording = recording;
+  fromRecording = recording;
   activeSeed = seed;
   activeEncounter = encounter;
   run = createRun(seed, commands, encounter);
@@ -223,10 +233,11 @@ shaft.addEventListener('pointercancel', cancel);
 shaft.addEventListener('lostpointercapture', cancel);
 
 function queueAction(type: 'reel-start' | 'reel-stop' | 'abort') {
+  fromRecording = false;
   const command = { type, tick: state.tick + 1 };
   run.enqueue(command);
   commandsInUse.push(command);
-  stopFrames ??= startFrames(advance);
+  if (!paused) stopFrames ??= startFrames(advance);
 }
 
 function beginReel(input: number | string) {
@@ -241,6 +252,19 @@ function releaseReel() {
   reelInput = null;
   queueAction('reel-stop');
 }
+
+pause.addEventListener('click', () => {
+  if (pause.disabled) return;
+  paused = !paused;
+  if (paused) {
+    stopFrames?.();
+    stopFrames = undefined;
+    releaseReel();
+  } else if (run.isActive()) {
+    stopFrames = startFrames(advance);
+  }
+  render(state);
+});
 
 reel.addEventListener('pointerdown', event => {
   if (!toggleMode.checked && event.isPrimary && event.button === 0 && beginReel(event.pointerId)) {
@@ -280,9 +304,11 @@ toggleMode.addEventListener('change', () => {
 function abortCast() {
   castPointer = null;
   if (abort.disabled) return;
-  abort.disabled = true;
+  paused = false;
+  abortPending = true;
   reelInput = null;
   queueAction('abort');
+  render(state);
 }
 abort.addEventListener('click', abortCast);
 document.addEventListener('keydown', event => {
@@ -323,5 +349,3 @@ if (contractMode) {
 render(state);
 
 Object.defineProperty(window, 'gravehookCommands', { get: () => structuredClone(commandsInUse) });
-replay.disabled = false;
-replayReel.disabled = false;

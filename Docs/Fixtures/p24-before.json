@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "contentVersion": 1,
+  "revision": 3,
+  "settings": {
+    "toggle": true,
+    "sound": false
+  },
+  "rewards": [
+    {
+      "transactionId": "verge-1/specimen-1",
+      "material": "Wisp filament",
+      "xp": 10,
+      "materialCount": 1,
+      "bossTokens": 0,
+      "item": {
+        "id": "verge-1/specimen-1/item-1",
+        "baseId": "quickspool",
+        "name": "Quickspool winch",
+        "slot": "winch",
+        "rarity": "Magic",
+        "affixes": [
+          {
+            "id": "swift",
+            "stat": "reelSpeed",
+            "value": 2
+          }
+        ],
+        "provenance": {
+          "transactionId": "verge-1/specimen-1",
+          "attemptId": "verge-1/attempt-1",
+          "seed": 42,
+          "species": "wisp",
+          "targetId": "wisp-shallow",
+          "first": true,
+          "version": 1
+        }
+      }
+    }
+  ],
+  "equipped": {},
+  "banked": [
+    "verge-1/specimen-1"
+  ],
+  "history": [],
+  "contract": {
+    "id": "verge-1",
+    "definition": "verge-three-targets",
+    "modifier": "standard",
+    "status": "active",
+    "stage": 1,
+    "failures": 0,
+    "initialSeed": 42,
+    "attemptId": "verge-1/attempt-2",
+    "seed": 43,
+    "rig": {
+      "hook": "iron-hook",
+      "chain": "link-chain",
+      "winch": "hand-winch"
+    },
+    "equipmentLocked": false,
+    "captures": [
+      {
+        "species": "wisp",
+        "targetId": "wisp-shallow",
+        "attempt": 1,
+        "transactionId": "verge-1/specimen-1"
+      }
+    ]
+  }
+}

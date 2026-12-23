@@ -53,7 +53,11 @@ export function mountRigAudio(toggle: HTMLInputElement) {
     }
   })
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopMotor() })
-  return (state: Snapshot) => {
+  return (state: Snapshot, paused: boolean) => {
+    if (paused) {
+      stopMotor()
+      return
+    }
     const threat = state.threat?.stage
     if (toggle.checked && !document.hidden && context?.state === 'running') {
       if (state.phase === 'reeling') {

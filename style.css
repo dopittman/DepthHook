@@ -269,7 +269,8 @@ select { font: inherit; margin-left: .5rem; }
   gap: 8px;
   align-items: center;
 }
-.rig-controls { grid-template-columns: minmax(0, 1fr) auto; }
+.rig-controls { grid-template-columns: minmax(0, 1fr) auto auto; }
+.rig-controls button { padding-inline: 10px; text-align: center; }
 .aim-controls { grid-template-columns: auto minmax(0, 1fr) auto; }
 .aim-controls select { margin: 0; min-height: 44px; min-width: 0; }
 .toggle-mode { display: flex; align-items: center; gap: 8px; min-height: 44px; }

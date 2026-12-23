@@ -355,3 +355,9 @@ Banking a haul opens the surface breach. **Inspect reward** opens the new item a
 ### v1.1 implementation handoff
 
 The [source audit and migration checklist](Mechanics_Migration.md) maps the revised mechanics to the current modules and gates. The primary records delegated product and tuning choices in [AgentDecisions.md](../AgentDecisions.md). P2.4 is in progress. Preserve its tag and migration fixtures before replacing the casting model. The developer’s S0 steering observations are still open.
+
+### P2.4 · Cast baseline for migration
+
+The local baseline tag is `p2.4-cast-and-reel`. The [before save](Fixtures/p24-before.json) is mid-survey with one stored Quickspool, 10 XP and one filament. The [after save](Fixtures/p24-after.json) includes a completed repeat, four parts, the original winch equipped, 78 XP, two filaments, three teeth, two scales and one token. S5 must open both saves with those balances.
+
+The contract check forks the same Chain-Eater checkpoint (seed 43), compares the full restarted trace and measures 3.2 versus 4.8 units after 30 held ticks. The repeat starts at seed 31415. Pausing freezes the whole snapshot; aborting releases the target before a gear change. Redelivering a settled attempt, an interrupted write and retry all preserve one award per successful haul. The outstanding physical iPhone journey checks carry to S4.

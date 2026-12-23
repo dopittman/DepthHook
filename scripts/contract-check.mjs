@@ -1,7 +1,32 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from './serve.mjs';
 import { play } from './test-cast.mjs';
+
+// Supply only the next contract's seed. The production click handler still creates and saves it.
+async function startWithSeed(page, seed) {
+  await page.locator('#contract-action').evaluate((action, seed) => {
+    const random = crypto.getRandomValues;
+    crypto.getRandomValues = array => { array[0] = seed; return array; };
+    try { action.click(); } finally { crypto.getRandomValues = random; }
+  }, seed);
+}
+
+async function failNextWrite(page) {
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      IDBObjectStore.prototype.put = original;
+      throw new DOMException('Test full disk', 'QuotaExceededError');
+    };
+  });
+}
+
+async function checkFixture(name, profile) {
+  const file = new URL('../Docs/Fixtures/p24-' + name + '.json', import.meta.url);
+  assert.deepEqual(profile, JSON.parse(await readFile(file, 'utf8')));
+}
 
 const server = await serve();
 let browser;
@@ -13,11 +38,12 @@ try {
   const action = page.locator('#contract-action');
   const cast = page.getByTestId('cast');
   const at = (on, view) => on.locator(`#contract-panel[data-view="${view}"]:has(#contract-action:enabled)`).waitFor();
-  const reviewNext = async on => {
+  const reviewNext = async (on, seed) => {
     await at(on, 'workshop');
     await on.locator('#contract-action').click();
     await at(on, 'preview');
-    await on.locator('#contract-action').click();
+    if (seed === undefined) await on.locator('#contract-action').click();
+    else await startWithSeed(on, seed);
   };
   const ready = () => page.waitForFunction(() => !document.querySelector('[data-testid="cast"]').disabled);
   const saved = text => page.waitForFunction(text => document.querySelector('#contract-notice').textContent.includes(text), text);
@@ -26,7 +52,7 @@ try {
   await at(page, 'workshop');
   await page.getByTestId('reel-toggle').check();
   await saved('Settings saved');
-  await reviewNext(page);
+  await reviewNext(page, 42);
   await ready();
   const first = await profile();
   assert.equal(first.contract.stage, 0);
@@ -43,13 +69,7 @@ try {
   assert.ok(await page.getByTestId('reel-toggle').isChecked());
 
   // Interrupt the first bank write. The uncommitted award must survive an in-page retry.
-  await page.evaluate(() => {
-    const original = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (...args) {
-      IDBObjectStore.prototype.put = original;
-      throw new DOMException('Test full disk', 'QuotaExceededError');
-    };
-  });
+  await failNextWrite(page);
   assert.equal((await play(cast, { respond: false, expected: 'hauled' })).state.phase, 'hauled');
   await saved('Save failed');
   const uncommitted = await profile();
@@ -60,6 +80,7 @@ try {
   const checkpoint = await profile();
   assert.equal(checkpoint.banked.length, 1);
   assert.equal(checkpoint.rewards.length, 1);
+  await checkFixture('before', checkpoint);
   const prize = checkpoint.rewards[0];
   assert.equal(prize.item.name, 'Quickspool winch');
   // Fork this saved checkpoint, so the two browser pulls have identical prey, seed and inputs.
@@ -68,7 +89,46 @@ try {
   await control.goto(page.url());
   await reviewNext(control);
   await control.waitForFunction(() => !document.querySelector('[data-testid="cast"]').disabled);
-  const baseline = await play(control.getByTestId('cast'), { respond: false, expected: 'broken' });
+  // Keep the attempt checkpoint intact, restart and replay the identical commands.
+  await failNextWrite(control);
+  const starterCast = () => play(control.getByTestId('cast'), { respond: false, expected: 'broken' });
+  const baseline = await starterCast();
+  assert.equal(baseline.state.phase, 'broken');
+  await control.getByText(/Save failed/).waitFor();
+  await control.reload();
+  await control.locator('[data-testid="cast"]:enabled').waitFor();
+  assert.deepEqual(await starterCast(), baseline);
+  await at(control, 'failure');
+
+  // An owned part stays locked through pause and resume. Abort settles the cast
+  // before a workshop swap can commit, without changing the banked award.
+  await control.locator('#contract-action').click();
+  await control.getByTestId('cast').click();
+  await control.waitForFunction(() => window.gravehookSnapshot.phase === 'latched');
+  const pause = control.getByTestId('pause');
+  await pause.click();
+  assert.equal(await pause.innerText(), 'Resume');
+  const frozen = await control.evaluate(() => window.gravehookSnapshot);
+  await control.evaluate(() => new Promise(resolve => setTimeout(resolve, 220)));
+  assert.deepEqual(await control.evaluate(() => window.gravehookSnapshot), frozen);
+  assert.ok(await control.getByTestId('reel').isDisabled());
+  assert.ok(await control.locator('#gear-equip').isDisabled());
+  await pause.click();
+  await control.waitForFunction(tick => window.gravehookSnapshot.tick > tick, frozen.tick);
+  await pause.click();
+  await control.getByTestId('abort').click();
+  await at(control, 'failure');
+  assert.equal(await control.locator('#phase').innerText(), 'aborted');
+  await control.locator('#contract-workshop').click();
+  await at(control, 'workshop');
+  const controlGear = control.locator('#gear-panel');
+  if (!(await controlGear.evaluate(el => el.open))) await controlGear.locator('summary').click();
+  await control.locator('#gear-equip').click();
+  await control.waitForFunction(() => document.querySelector('#gear-equipped').textContent.includes('Quickspool'));
+  const swapped = await control.evaluate(async () => (await (await import('./profile-store.js')).createProfileStore().load()).profile);
+  assert.deepEqual(swapped.equipped, { winch: prize.item.id });
+  assert.deepEqual(swapped.rewards, checkpoint.rewards);
+  assert.deepEqual(swapped.banked, checkpoint.banked);
   await controlContext.close();
 
   await page.reload();
@@ -114,7 +174,8 @@ try {
   await saved('Retreated');
   assert.deepEqual((await profile()).banked, checkpoint.banked);
   await page.selectOption('#hook', 'piercing-hook');
-  await reviewNext(page);
+  await saved('Base rig saved');
+  await reviewNext(page, 31415);
   await ready();
   const repeat = await profile();
   assert.notEqual(repeat.contract.initialSeed, first.contract.initialSeed);
@@ -136,6 +197,7 @@ try {
   await page.reload();
   await saved('Contract complete');
   const complete = await profile();
+  await checkFixture('after', complete);
   assert.equal(complete.banked.length, 4);
   assert.equal(complete.rewards.length, 4);
   assert.equal(complete.rewards.reduce((n, r) => n + r.bossTokens, 0), 1);
@@ -143,7 +205,7 @@ try {
   assert.equal(new Set(complete.banked).size, 4);
   assert.equal(complete.contract.status, 'completed');
   assert.deepEqual(errors, []);
-  console.log('Contract: interrupted attempt resumed, failed bank retried, break/retreat/reload preserved one specimen, free repeat completed all three objectives.');
+  console.log('Contract: restart replay matched; pause, resume, abort and gear swap preserved the bank. Failed bank retried once, fresh-seed repeat completed, both migration fixtures matched.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

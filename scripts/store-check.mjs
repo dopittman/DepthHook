@@ -81,6 +81,18 @@ try {
   assert.equal(haul.revision, 2);
   assert.equal(haul.banked.length, 1);
 
+  // Redelivery after the successful retry, through both the attempt and storage boundaries.
+  const duplicate = await second.evaluate(async ({ active, haul }) => {
+    const redelivery = model.finishAttempt(haul, active.contract.attemptId, 'hauled', 'wisp-shallow');
+    const staleAward = model.finishAttempt(active, active.contract.attemptId, 'hauled', 'wisp-shallow');
+    let errorName;
+    try { await store.save(active, staleAward); } catch (error) { errorName = error.name; }
+    return { redelivery, errorName, stored: (await store.load()).profile };
+  }, { active, haul });
+  assert.deepEqual(duplicate.redelivery, haul);
+  assert.equal(duplicate.errorName, 'StaleProfileError');
+  assert.deepEqual(duplicate.stored, haul);
+
   const beforeDamage = await first.evaluate(async haul => {
     const next = { ...haul, settings: { toggle: true, sound: false } };
     const saved = await store.save(haul, next);
@@ -119,7 +131,7 @@ try {
   await assert.rejects(first.evaluate(() => store.load()), /local save was preserved/);
   assert.deepEqual(await first.evaluate(() => readOrReplace('primary')), { damaged: 'primary' });
   assert.deepEqual(await first.evaluate(() => readOrReplace('backup')), { damaged: 'backup' });
-  console.log('IndexedDB checkpoints passed concurrent starts, atomic rollback and retry, missing definition recovery, stale saves and unreadable copies.');
+  console.log('IndexedDB checkpoints passed concurrent starts, atomic rollback and retry, duplicate award delivery, missing definition recovery, stale saves and unreadable copies.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
