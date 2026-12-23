@@ -14,7 +14,7 @@ let frame = 0;
 let previous = 0;
 let commandsInUse: readonly CastCommand[] = [];
 const selector = document.querySelector<HTMLSelectElement>('#renderer')!;
-const choice = new URLSearchParams(location.search).get('renderer') === 'phaser' ? 'phaser' : 'pixi';
+const choice = new URLSearchParams(location.search).get('renderer') === 'pixi' ? 'pixi' : 'phaser';
 selector.value = choice;
 selector.onchange = () => { location.search = '?renderer=' + selector.value; };
 const renderer = await mountRenderer(choice, shaft).catch(error => {

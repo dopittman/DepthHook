@@ -91,7 +91,8 @@ async function exercise(browser, baseURL, renderer, touch) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    await page.goto(baseURL + '/?renderer=' + renderer);
+    const path = renderer === 'phaser' && !touch ? '/' : '/?renderer=' + renderer;
+    await page.goto(baseURL + path);
     await page.waitForFunction(() => window.gravehookSnapshot?.phase === 'ready');
     const vendors = await page.evaluate(() => performance.getEntriesByType('resource')
       .map(entry => new URL(entry.name).pathname).filter(path => path.endsWith('-vendor.js')));

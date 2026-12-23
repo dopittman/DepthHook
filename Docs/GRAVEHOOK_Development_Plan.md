@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** the first browser/headless contact checkpoint has passed. See the handoff at the end for reproduction commands and open device checks. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.0](GRAVEHOOK_Game_Design_Document_v1.0.md). **Status:** P0.1 and P0.2 have passed, including the physical iPhone check. See the handoff at the end for reproduction commands and the P0.3 resume step. **Owner:** primary agent, with the developer as product owner. The first implementation ticket is **P0.1** below. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision comes when someone hauls their first creature, understands why the chain nearly broke, and chooses to cast again. The second comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after both decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -179,15 +179,17 @@ Treat counts below as coverage targets. An item only counts when obtainable, ins
 
 ### P0.2 renderer comparison
 
-**Working choice:** PixiJS 8.24.0 with WebGL for the next shaft iteration. Phaser 3.90.0 remains selectable for verification. Both use the same shaft, Wisp and hook images, world-space commands, fixed-step runner and simulation. Switching the selector starts a fresh scene and loads only that engine. Pixi can render the retained sprites on demand directly. Phaser additionally requires a scene boot, camera sizing, sleeping its loop and explicitly driving its render lifecycle. These are integration observations for this shaft.
+**P0.2 closed.** Phaser 3.90.0 with WebGL is the default for the next shaft iteration. The developer favors Phaser for future physics experiments. Hook contact remains owned by the fixed-step domain. PixiJS 8.24.0 remains selectable for comparison. Both use the same shaft, Wisp and hook images, world-space commands, fixed-step runner and simulation. Switching the selector starts a fresh scene and loads only that engine. Pixi can render the retained sprites on demand directly. Phaser additionally requires a scene boot, camera sizing, sleeping its loop and explicitly driving its render lifecycle. These are integration observations for this shaft.
 
 | Renderer | Median navigation to ready | Loaded HTTP body bytes | Vendor bytes, gzip level 9 |
 |---|---:|---:|---:|
 | PixiJS 8.24.0 | 94.6 ms | 938,033 | 258,450 |
 | Phaser 3.90.0 | 116.7 ms | 1,215,480 | 316,203 |
 
-**Method.** Run `npm run build && node scripts/measure.mjs`. Five fresh browser contexts per engine, alternating order, one Chromium 161.0.8219.4 process, macOS arm64, 1280×800, uncompressed loopback HTTP. Timing ends when the snapshot and enabled replay control are available. These small-scene startup samples support the provisional choice alongside bundle size and integration effort.
+**Method.** Run `npm run build && node scripts/measure.mjs`. Five fresh browser contexts per engine, alternating order, one Chromium 161.0.8219.4 process, macOS arm64, 1280×800, uncompressed loopback HTTP. Timing ends when the snapshot and enabled replay control are available. PixiJS had the smaller payload and faster median startup in this desktop sample. Physics integration effort was outside the benchmark.
 
 **Parity.** Run `npm run check`. Each engine replays verge-first-cast v1 and matches the complete 30/60 fps headless terminal state (seed 42, wisp-shallow, tick 12). The verifier exercised mouse and emulated touch at 1280×800 and 390×844, including a miss, manual hit, outside release, touch cancellation and resize. Composited screenshots check amber pixels on the rope and the selected Wisp’s ring before and after resize.
 
-**Open device gate.** A physical iPhone 15 Pro Max was paired, but Safari WebDriver could not start an iOS session. Developer owns the physical portrait confirmation. On the same Wi-Fi, bind the built scene to the Mac's Wi-Fi IP using `GRAVEHOOK_HOST=<wifi-ip> npm start`, open the printed address on the phone, and try replay, tap aim, cancellation and rotation in both engines. Record readouts and input/layout issues here. Primary then confirms the renderer decision and resumes the foundation handoff.
+**Physical phone acceptance.** On comparison build `7ac341e`, the developer manually tested both renderers in Safari on the iPhone 15 Pro Max and reported “PixiJS passed, Phaser passed.” The checklist covered releasing outside at tick 0, replaying the shallow Wisp hit at tick 12, retaining rope and ring alignment through landscape and back to portrait, and tapping for a corner miss followed by a center hit.
+
+**Next owner.** Primary resumes P0.3 by running `npm run check` against the Phaser default and reviewing the existing skeleton against the remaining P0.3 criteria.
