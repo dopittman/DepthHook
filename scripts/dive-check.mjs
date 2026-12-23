@@ -41,7 +41,18 @@ try {
       const stopped = await state();
       await frames(12);
       assert.deepEqual((await state()).hook, stopped.hook, 'cancelled steering drifts to a stop');
-      await finger('touchStart', {x: stopped.hook.x, y: stopped.hook.y + 90});
+      await finger('touchStart', {x: stopped.hook.x, y: stopped.hook.y + 80});
+      await frames(4);
+      const bounds = await stage.boundingBox();
+      await session.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{x:bounds.x + 20,y:bounds.y - 5}]});
+      await frames(12);
+      const outside = await state();
+      assert.deepEqual(outside.velocity, {x:0,y:0}, 'leaving the cavern cancels a captured steering gesture');
+      await finger('touchMove', {x: outside.hook.x, y: outside.hook.y + 80});
+      await frames(4);
+      assert.deepEqual((await state()).hook, outside.hook, 're-entry requires a fresh press');
+      await finger('touchEnd');
+      await finger('touchStart', {x: outside.hook.x, y: outside.hook.y + 90});
     } else {
       await stage.focus();
       await page.keyboard.down('ArrowDown');

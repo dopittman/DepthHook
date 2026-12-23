@@ -151,6 +151,15 @@ async function start() {
     owner.addEventListener('pointerdown', onPointerDown)
     owner.addEventListener('pointermove', event => {
       if (event.pointerId !== pointer?.id) return
+      if (pointer.role === 'steer') {
+        const bounds = stage.getBoundingClientRect()
+        if (event.clientX < bounds.left || event.clientX >= bounds.right ||
+            event.clientY < bounds.top || event.clientY >= bounds.bottom) {
+          finishPointer(event)
+          if (owner.hasPointerCapture(event.pointerId)) owner.releasePointerCapture(event.pointerId)
+          return
+        }
+      }
       pointer.point = { x: event.clientX, y: event.clientY }
       if (pointer.role === 'reel' && held) swing((event.clientX - pointer.startX) / 54)
     })
