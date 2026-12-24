@@ -35,6 +35,13 @@
         <button id="survey-workshop" hidden>Workshop</button>
         <button id="survey-retreat" hidden>Retreat</button>
       </div>
+      <section id="build-bench" aria-labelledby="build-title" hidden>
+        <h3 id="build-title">Rig loadout</h3>
+        <label for="build-preset">Workshop rig</label>
+        <select id="build-preset"></select>
+        <p id="build-description"></p>
+        <details class="settings"><summary>Fit individual parts</summary><fieldset id="build-slots"><legend>Fitted equipment</legend></fieldset></details>
+      </section>
       <div class="survey-bench">
         <details id="survey-storage" class="settings" hidden>
           <summary>Banked gear</summary>
@@ -67,6 +74,7 @@
         </div>
         <p class="resource-warning" id="dive-warning" role="status" aria-atomic="true"></p>
         <div class="controls"><button id="dive-reel" class="primary" disabled>Hold to reel</button><button id="dive-release" disabled>Let go</button><button id="dive-pause" disabled>Pause</button></div>
+        <div id="dive-power" hidden><button id="dive-utility" aria-keyshortcuts="1"></button><span id="dive-utility-state" role="status"></span></div>
         <button id="dive-skip-ride" hidden>Skip Bell ride</button>
         <p class="notice" id="dive-hint" role="status">Opening the winch…</p>
         <div id="dive-landing" hidden><p id="dive-mooring"></p><button id="dive-dock" hidden>Dock at Fork Landing</button>

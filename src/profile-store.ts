@@ -12,9 +12,9 @@ export class StaleProfileError extends Error {
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    // Older tabs may interpret a repaired chain or an Ember Wisp receipt as a
+    // Older tabs may interpret a five-slot rig or a paired haul as a
     // corrupt save. Fence off their recovery logic before they can read or write.
-    const request = indexedDB.open(databaseName, 3);
+    const request = indexedDB.open(databaseName, 4);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(slot)) request.result.createObjectStore(slot);
     };

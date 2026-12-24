@@ -65,7 +65,7 @@ try {
       };
     });
     const current = await store.load();
-    const oldOpenErrors = await Promise.all([1, 2].map(version => new Promise((resolve, reject) => {
+    const oldOpenErrors = await Promise.all([1, 2, 3].map(version => new Promise((resolve, reject) => {
       const open = indexedDB.open('gravehook-profile', version);
       open.onsuccess = () => { open.result.close(); reject(Error('Older game reopened the slot')); };
       open.onerror = () => resolve(open.error.name);
@@ -73,7 +73,7 @@ try {
     return { old, current, oldOpenErrors };
   });
   assert.deepEqual(upgraded.current.profile, upgraded.old);
-  assert.deepEqual(upgraded.oldOpenErrors, ['VersionError', 'VersionError']);
+  assert.deepEqual(upgraded.oldOpenErrors, ['VersionError', 'VersionError', 'VersionError']);
   await historical.close();
   const [fresh, peer] = await Promise.all([first, second].map(page => page.evaluate(async () => {
     window.session = (await store.load()).profile;

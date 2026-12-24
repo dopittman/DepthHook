@@ -1,6 +1,8 @@
 import { beginSurvey, contractModifiers, discoverMooring, dockSurvey, endSurvey, equipItem, lockSurveyEquipment, serviceSurvey, settleSurvey, severSurvey,
   stages, unequipSlot, type ContractModifier, type Profile } from './contract.js'
 import { emberWisp, vergeMooring } from './cavern.js'
+import { fittedPartName, mountBuildBench } from './build-bench.js'
+import { caughtSpecimens } from './survey.js'
 import { surveyRigTuning } from './dive-rig.js'
 import type { DiveBank, DiveSnapshot } from './dive.js'
 import { hunts, practiceParts, starterRig, type PracticeRig } from './practice.js'
@@ -54,8 +56,15 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   let selection = ''
   let showBreakTrace = false
 
+  const refreshBuild = mountBuildBench(update => {
+    if (!profile || busy || retry || profile.survey?.status === 'active') return
+    void save(update(profile), () => { notice.textContent = 'Rig fitted for the next survey.' })
+  })
+
   panel.querySelector('.survey-bench')!.append(loadout)
-  button('dive-fit').hidden = get('dive-fit-hint').hidden = true
+  button('dive-fit').hidden = true
+  parts.querySelector('legend')!.textContent = 'Base fittings'
+  get('dive-fit-hint').textContent = 'Workshop parts replace the base fitting in their slot.'
   modifier.replaceChildren(...Object.entries(contractModifiers).map(([id, entry]) => new Option(entry.label, id)))
 
   function refreshInventory() {
@@ -77,15 +86,18 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     const survey = profile.survey?.status === 'active' ? profile.survey : undefined
     const rig = survey?.rig ?? station.selectedRig()
     const condition = survey?.modifier ?? 'standard'
-    const beforeTuning = surveyRigTuning(rig, equipped, condition), afterTuning = surveyRigTuning(rig, after, condition)
+    const template = survey ? survey.loadout : profile.buildLoadout
+    const beforeTuning = surveyRigTuning(rig, equipped, condition, template), afterTuning = surveyRigTuning(rig, after, condition, template)
     const stats = { reelSpeed: 'Haul speed', reliefRate: 'Relief/s', penetration: 'Penetration', reach: 'Reach',
-      safeTension: 'Safe tension', hookPower: 'Hook power', bossReliefBonus: 'Chain-Eater relief/s' } as const
+      safeTension: 'Safe tension', hookPower: 'Hook power', bossReliefBonus: 'Chain-Eater relief/s', steerSpeed: 'Steering speed',
+      wearCoefficient: 'Wear factor', tensionLoad: 'Reel load/s', utilityCooldownReduction: 'Cooldown reduction', escapeSpeed: 'Slack drift' } as const
     const changes = (Object.keys(stats) as (keyof typeof stats)[]).flatMap(stat => {
       const before = beforeTuning[stat], next = afterTuning[stat]
       return next !== before ? [stats[stat] + ' ' + before + ' → ' + next] : []
     })
     const current = equipped.find(part => part.slot === item.slot)?.name ??
-      practiceParts[item.slot].find(part => part.id === rig[item.slot])!.label
+      fittedPartName(profile, item.slot) ?? (item.slot === 'core' || item.slot === 'relic' ? 'Standard' :
+        practiceParts[item.slot].find(part => part.id === rig[item.slot as keyof PracticeRig])!.label)
     get('survey-description').textContent = item.rarity + ' ' + item.slot + ' · ' + describeItem(item)
     get('survey-comparison').textContent = ['Fitted ' + item.slot + ' · ' + current,
       (wearing ? 'If removed · ' : 'If equipped · ') + (changes.join(' · ') || 'Same rig stats')].join('. ')
@@ -98,7 +110,8 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     const blocked = busy || Boolean(retry)
     const rewards = profile?.rewards ?? []
     const atLanding = survey && checkpointBank(survey.origin) === vergeMooring.id
-    const completed = survey?.targets.filter(id => survey.captures.some(capture => capture.species === id)) ?? []
+    const completed = survey?.targets.filter(id => caughtSpecimens(survey.captures).some(capture => capture.species === id)) ?? []
+    refreshBuild(profile, Boolean(profile) && !active && (view === 'workshop' || view === 'preview'), blocked)
     panel.dataset.view = view
     title.textContent = { workshop: 'Surface workshop', preview: 'Verge survey', dive: 'Verge survey',
       breach: atLanding ? 'Fork Landing' : 'Surface breach', inspector: 'Haul inspector',
@@ -134,13 +147,16 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     modifier.disabled = blocked || active
     breach.hidden = view !== 'breach'
     if (!breach.hidden && rewards.length) {
-      const reward = rewards[rewards.length - 1]
+      const main = survey?.captures.at(-1)
+      const reward = rewards.find(r => r.transactionId === main?.transactionId) ?? rewards[rewards.length - 1]
+      const echo = main?.echo && rewards.find(r => r.transactionId === main.echo!.transactionId)
       const species = reward.item.provenance.species
       const ember = reward.item.provenance.targetId === emberWisp.id
       get<HTMLImageElement>('survey-specimen').src = './' + species + '.svg'
       get('survey-catch').textContent = (ember ? 'Ember Wisp' : hunts[species].label) + ' banked'
       get('survey-payout').textContent = [reward.item.name, '+' + reward.xp + ' XP' + (ember ? ' (includes +6 XP for the Ember Wisp)' : ''),
-        reward.materialCount + ' × ' + reward.material, reward.bossTokens ? '+1 boss token' : ''].filter(Boolean).join(' · ')
+        reward.materialCount + ' × ' + reward.material, reward.bossTokens ? '+1 boss token' : '',
+        echo ? 'Spectral haul · ' + echo.item.name + ' · +' + echo.xp + ' XP · ' + echo.materialCount + ' × ' + echo.material : ''].filter(Boolean).join(' · ')
     }
     storage.hidden = !profile || view !== 'workshop' && view !== 'inspector'
     loadout.hidden = !profile || active || view !== 'preview' && view !== 'workshop'
@@ -300,15 +316,17 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
       if (!profile || !profile.survey || view !== 'dive' || busy || retry) return
       const attempt = profile.survey.attemptId
       let next = profile
+      const openedPassage = state.passage?.open && !profile.openPassage
+      if (openedPassage) next = { ...next, openPassage: true }
       if (state.mooring?.open && !profile.openMoorings?.includes(vergeMooring.id)) next = discoverMooring(next, attempt)
       const lantern = state.lantern && { fuel: state.lantern.fuel, dimmed: state.lantern.dimmed, serviceUsed: state.lantern.serviceUsed }
       if (serviced && lantern) next = serviceSurvey(next, attempt, lantern.dimmed)
       else if (docked) next = dockSurvey(next, attempt, lantern)
       if (!terminal) {
         if (next === profile) return
-        notice.textContent = 'Saving mooring…'
+        notice.textContent = openedPassage ? 'Saving shortcut…' : 'Saving mooring…'
         void save(next, () => {
-          notice.textContent = serviced ? 'Serviced at Fork Landing. Chain repaired and lantern refilled.' :
+          notice.textContent = openedPassage ? 'Shortcut opened.' : serviced ? 'Serviced at Fork Landing. Chain repaired and lantern refilled.' :
             docked ? 'Docked at Fork Landing. Reel catches here to bank them.' :
             'Fork Landing opened. The Bell can return here on a later survey.'
         })
@@ -323,7 +341,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
         return
       }
       const hauled = state.phase === 'hauled'
-      next = settleSurvey(next, attempt, hauled ? 'hauled' : 'failed', state.contact?.targetId, state.integrity, state.mooring?.bank, hauled ? lantern : undefined)
+      next = settleSurvey(next, attempt, hauled ? 'hauled' : 'failed', state.contact?.targetId, state.integrity, state.mooring?.bank, hauled ? lantern : undefined, hauled ? state.utility?.echoTargetId : undefined)
       notice.textContent = hauled ? 'Banking haul…' : 'Saving checkpoint…'
       void save(next, () => {
         selection = ''

@@ -1,6 +1,6 @@
 # Gravehook development plan
 
-**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P2.4 is tagged. The developer accepted the revised steering feel and S5–S7 connect the Verge to saved survey rewards, the Bell, chain reach and lantern light. **Current gate:** S8, observed navigation with three to five first-time players. Device-specific S4 observations and physical scrolling measurements are still open. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
+**Product baseline:** [Game Design Document v1.1](GRAVEHOOK_Game_Design_Document_v1.1.md). **Plan revised:** 2026-12-22, from the plan written against GDD v1.0. **Status:** P2.4 is tagged. The developer accepted the revised steering feel and S5–S7 connect the Verge to saved survey rewards, the Bell, chain reach and lantern light. **Current milestone:** P3.1 equipment is implemented and verified. P3.2 Verge encounters and seeded routes are next. S8 first-time navigation sessions remain deferred. Device-specific S4 observations and physical scrolling measurements are still open. **Owner:** primary agent, with the developer as product owner. This document can serve as the local milestone note until the project has an issue tracker.
 
 The first investment decision came when the developer hauled a creature, understood why the chain nearly broke, and chose to cast again. P1.4 records it. The second comes at the end of phase S, when someone steers down, drags a catch home along the way they came, and chooses to dive again by a different route. The third comes when that same encounter plays differently after changing the rig. Spend on regions, monsters and the long loot chase after all three decisions. The base product is a premium, solo, offline-capable PC game with a complete progression arc. Build the first playable in a browser and use a real portrait phone throughout development. Treat a native mobile edition as a subsequent product decision.
 
@@ -142,7 +142,7 @@ The [steering test](https://claude.ai/artifact/CZMJAwwBz77PZk8ADySoZf) shows the
 | S7 Gameplay + UI · S6 | Make chain reach a real limit on exploring. Add a lantern that can be dimmed, runs down and changes what the player meets. A mooring refills light and repairs the chain once per dive. If the chain is bitten through with no catch on it, the dive ends. | Running out of chain or light is always readable before it happens. An empty lantern never ends a dive. Dimming is worth the risk at least once in the test region. |
 | S8 Primary + verifier · S5–S7 | **Phase gate.** Watch three to five people who have not seen the game, on a phone and on a desktop. Say nothing while they play. | See below. |
 
-**S8 gate.** GDD §16 names three signs that navigation works. Most players take a different route on their second dive, go back for something they saw but could not reach, and start another dive after the test ends. Record how many did each, with elapsed time, failures, wedged catches and moments of being lost. If steering feels like a chore between fights, offer the ride sooner, shorten the stretches with nothing to do and put finds on side routes, then test with new people. Use the result to settle when the ride unlocks in P3: GDD §4.7 plans it for after the Chain-Eater. Start P3 when this passes.
+**S8 gate.** GDD §16 names three signs that navigation works. Most players take a different route on their second dive, go back for something they saw but could not reach, and start another dive after the test ends. Record how many did each, with elapsed time, failures, wedged catches and moments of being lost. If steering feels like a chore between fights, offer the ride sooner, shorten the stretches with nothing to do and put finds on side routes, then test with new people. Use the result to settle when the ride unlocks in P3: GDD §4.7 plans it for after the Chain-Eater. The developer subsequently approved starting P3.1 while these sessions are pending.
 
 **What to leave out of S.** Reshuffled caverns, townspeople, new creatures, new items and finished art all wait for P3.
 
@@ -429,4 +429,20 @@ Fork Landing offers one full refill and repair per survey, shared across its ban
 
 ### S8 · Waiting for first-time players
 
-The [observer sheet](Playtests/S8-observer.md) includes a neutral opening, a participant log and the gate counts. The developer arranges the phone and desktop sessions. The primary scores the observations against the three signs above and records the decision on Bell access with the developer. No participant observations have been submitted. P3 follows the S8 gate.
+The [observer sheet](Playtests/S8-observer.md) includes a neutral opening, a participant log and the gate counts. The developer arranges the phone and desktop sessions. The primary scores the observations against the three signs above and records the decision on Bell access with the developer. No participant observations have been submitted. The developer approved starting P3.1 with S8 deferred. Keep the S7 build at `1397bfc` as the navigation baseline. The Bell opens on first discovery pending a later product decision informed by the sessions.
+
+### P3.1 · Equipment and the three workshop rigs
+
+Choose a rig in the workshop before starting a survey. The five slots take loaner or banked parts. Twelve ordinary bases and twelve affixes are available, and the Chain-Eater can drop one of five uniques with conditional effects. The fitted core supplies one utility, activated by **1** or its named touch button.
+
+| Rig | Route and action | Tradeoff |
+|---|---|---|
+| Titan Hauler | Drive down through the copper seam at the fork to open a persistent shortcut to the Chain-Eater. Stabilize Chain vents tension for a controlled heavy pull. | The heavy fittings steer more slowly. |
+| Storm Fisher | Ride against the current on the eastern descent. Fire Shock Pulse during a warning to interrupt the attack. | Copperwire takes more overload wear. |
+| Thousand Hooks | Dim the lantern and approach the western Gutfin. Use Spectral Hook while the Ember Wisp is nearby, then bring both home. | The Hollow Core does less damage against heavy catches. A tether alone earns nothing. |
+
+On seed 42, the same western Gutfin was hauled at full integrity with each loaner preset. Titan stabilized at tick 190 and banked at 1037. Storm interrupted at 163 and banked at 902. Thousand Hooks tethered the Ember Wisp at 106 and banked both at 905. Both render schedules produced matching results. Additional recordings cover Storm riding the eastern current and Titan's return through the open central shaft.
+
+**Browser verification.** Keyboard Titan opened the shortcut, reloaded and hauled the Chain-Eater through it. Portrait touch Storm interrupted the Gutfin. Portrait touch Thousand Hooks banked the Gutfin and Ember Wisp together, continued the survey and reloaded with both receipts intact and both creatures removed. Each browser trace matched its headless event history and terminal snapshot at 30 and 60 fps. All 88 unit tests passed. The historical cast and renderer checks also passed.
+
+**Next owner.** The primary coordinates P3.2 encounter actions and seeded routes between fixed landmarks. The developer owns the deferred S8 first-time sessions. Physical iPhone observations for these builds are still open.

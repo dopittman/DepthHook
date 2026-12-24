@@ -1,5 +1,6 @@
 import { rollReward, validateReward, applyItems, type Reward, type RewardInput } from './rewards.js'
-import { practiceEncounter, type Slot, type HuntId, type PracticeRig } from './practice.js'
+import { practiceEncounter, type HuntId, type PracticeRig } from './practice.js'
+import { validateBuildLoadout, type BuildLoadout, type BuildSlot } from './build-gear.js'
 import { starterTuning } from './domain.js'
 import { count, maxSeed, record, requireField, validateRig, stages, contractModifiers, type ContractModifier } from './profile-definitions.js'
 import { validateSurveyLedger, type Survey } from './survey.js'
@@ -37,7 +38,7 @@ interface ProfileData {
   workshopRig?: PracticeRig
   settings: { toggle: boolean, sound: boolean }
   rewards: Reward[]
-  equipped: Partial<Record<Slot, string>>
+  equipped: Partial<Record<BuildSlot, string>>
   banked: string[]
   history: Contract[]
   contract: Contract | null
@@ -49,6 +50,8 @@ interface LegacyProfile extends ProfileData {
 
 export interface Profile extends ProfileData {
   schemaVersion: 3
+  buildLoadout?: BuildLoadout
+  openPassage?: boolean
   openMoorings?: 'fork-landing'[]
   survey: Survey | null
   surveyHistory: Survey[]
@@ -150,6 +153,8 @@ export function validateProfile(value: unknown): asserts value is Profile {
   requireField(record(value) && value.schemaVersion === 3, 'Unsupported profile version')
   validateCheckpoint(value)
   const legacyReceipts = validateInventory(value)
+  if (value.buildLoadout !== undefined) validateBuildLoadout(value.buildLoadout)
+  requireField(value.openPassage === undefined || typeof value.openPassage === 'boolean', 'Invalid passage checkpoint')
   validateSurveyLedger(value as unknown as Profile, legacyReceipts)
 }
 
@@ -203,7 +208,7 @@ export function equipItem(profile: Profile, id: string): Profile {
   return { ...profile, equipped: { ...profile.equipped, [item.slot]: id } }
 }
 
-export function unequipSlot(profile: Profile, slot: Slot): Profile {
+export function unequipSlot(profile: Profile, slot: BuildSlot): Profile {
   allowEquipment(profile)
   const equipped = { ...profile.equipped }
   delete equipped[slot]

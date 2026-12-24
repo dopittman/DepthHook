@@ -7,14 +7,16 @@ import { burnLantern, isLanternState, lightRadius, type LanternState } from './l
 export type DiveCommand =
   | { tick: number, type: 'steer', x: number, y: number }
   | { tick: number, type: 'swing', x: number }
-  | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' | 'dock' | 'lantern-toggle' | 'service' }
+  | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' | 'dock' | 'lantern-toggle' | 'service' | 'utility' }
 type Terminal = 'deflected' | 'aborted' | 'escaped' | 'broken' | 'hauled'
 export type DivePhase = 'steering' | 'latched' | 'reeling' | Terminal
 export type DiveTarget = Point & { id: string, species: Species, radius: number }
 export type DiveBank = 'town' | typeof vergeMooring.id
 export type DiveEvent = {
   tick: number, type: Terminal | 'grazed' | 'latched' | 'reel-started' | 'reel-stopped' | 'stressed' |
-    'mooring-reached' | 'mooring-docked' | 'mooring-serviced' | 'line-threatened' | 'line-bitten', targetId?: string
+    'mooring-reached' | 'mooring-docked' | 'mooring-serviced' | 'line-threatened' | 'line-bitten' |
+    'passage-opened' | 'current-ridden' | 'chain-stabilized' | 'surge-interrupted' | 'echo-latched' | 'echo-hauled' |
+    'armor-restored' | 'last-light', targetId?: string
 }
 export type DiveSnapshot = {
   tick: number, phase: DivePhase, hook: Point, velocity: Point, targets: DiveTarget[],
@@ -22,6 +24,8 @@ export type DiveSnapshot = {
   contact: { targetId: string, tick: number } | null,
   capture: { resistance: number, maxResistance: number, tension: number, swing: number, scraping: boolean, snagged: boolean } | null,
   threat: Threat | null,
+  passage?: { open: boolean },
+  utility?: { name: string, cooldownTicks: number, activeTicks: number, eligible: boolean, echoTargetId?: string },
   mooring?: { open: boolean, nearby: boolean, bank: DiveBank },
   lantern?: LanternState & { radius: number, biteWarning: boolean, reachLimited: boolean },
 }
@@ -29,12 +33,14 @@ export type DiveSnapshot = {
 export const baseDiveRig = {
   reach: 1500, reelSpeed: 98, hookPower: 16, tensionLoad: 13, reliefRate: 46,
   safeTension: 78, wearCoefficient: 0.65, penetration: 1, escapeSpeed: 0, bossReliefBonus: 0,
+  build: 0, steerSpeed: 195, utilityCooldownReduction: 0, rules: 0,
 }
 export interface DiveCheckpoint {
   capturedIds: readonly string[]
   integrity: number
   mooring?: { open: boolean, start: DiveBank }
   lantern?: LanternState
+  passageOpen?: boolean
 }
 export type DivePhysicsVersion = 1 | 2
 export type DiveTuning = Partial<typeof baseDiveRig>
@@ -44,9 +50,9 @@ const traits = {
   shardback: { mass: 2, resistance: 100, armor: 2 },
   'chain-eater': { mass: 2, resistance: 110, armor: 1 },
 } as const
-const topSpeed = 195
 const latchAllowance = hookRadius + 4
 const dt = 1 / ticksPerSecond
+const uniqueRule = { weightOfSins: 1, unyieldingWinch: 2, mawCoil: 4, lastLight: 8, fathomBell: 16 } as const
 
 const landing = { x: vergeMooring.x, y: vergeMooring.y }
 function nearLanding(point: Point) {
@@ -89,7 +95,7 @@ function targetsAt(seed: number, tick: number, version: DivePhysicsVersion, rare
   })
 }
 
-function sweptContact(a: Point, b: Point, before: DiveTarget[], after: DiveTarget[]) {
+function sweptContact(a: Point, b: Point, before: DiveTarget[], after: DiveTarget[], passageOpen: boolean) {
   let earliest: { target: DiveTarget, hook: Point, fraction: number, grazed: boolean } | null = null
   for (let i = 0; i < after.length; i++) {
     const target = after[i], previous = before[i] ?? target
@@ -98,7 +104,7 @@ function sweptContact(a: Point, b: Point, before: DiveTarget[], after: DiveTarge
     if (!hit || (earliest && (hit.fraction > earliest.fraction ||
         (hit.fraction === earliest.fraction && target.id >= earliest.target.id)))) continue
     const hook = between(a, b, hit.fraction), center = between(previous, target, hit.fraction)
-    if (!clearSegment(hook, center, 0)) continue
+    if (!clearSegment(hook, center, 0, passageOpen)) continue
     // A shallow angle of incidence identifies contact along the outer edge,
     // including when the target's drift is what brought it onto the hook.
     const dx = b.x - a.x - (target.x - previous.x), dy = b.y - a.y - (target.y - previous.y)
@@ -119,7 +125,7 @@ function validateCommand(command: DiveCommand, tick: number): DiveCommand {
     case 'swing':
       if (axis(command.x)) return { type: command.type, tick: command.tick, x: command.x }
       break
-    case 'reel-start': case 'reel-stop': case 'abort': case 'dock': case 'lantern-toggle': case 'service':
+    case 'reel-start': case 'reel-stop': case 'abort': case 'dock': case 'lantern-toggle': case 'service': case 'utility':
       return { type: command.type, tick: command.tick }
   }
   throw new RangeError('Invalid dive command or control axis')
@@ -131,11 +137,19 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   if (!tuning || typeof tuning !== 'object' || Array.isArray(tuning)) throw new RangeError('Invalid dive tuning')
   for (const [key, value] of Object.entries(tuning)) {
     if (!Object.hasOwn(baseDiveRig, key) || !Number.isFinite(value) || value < 0 ||
+        (key === 'build' && (!Number.isInteger(value) || value > 3)) ||
+        (key === 'rules' && (!Number.isInteger(value) || value > 31)) ||
+        (key === 'steerSpeed' && (value <= 0 || value > 390)) ||
+        (key === 'utilityCooldownReduction' && (!Number.isInteger(value) || value > 120)) ||
         (key === 'reach' && value === 0) || (key === 'safeTension' && value > 100)) throw new RangeError('Invalid dive tuning: ' + key)
   }
   const rig = { ...baseDiveRig, ...tuning }
+  const titan = rig.build === 1, storm = rig.build === 2, spectral = rig.build === 3
+  const speedLimit = rig.steerSpeed * (titan ? 0.88 : storm ? 1.18 : 1)
+  const hasRule = (bit: number) => (rig.rules & bit) !== 0
   if (checkpoint !== undefined && (!checkpoint || !Array.isArray(checkpoint.capturedIds) ||
       !Number.isFinite(checkpoint.integrity) || checkpoint.integrity <= 0 || checkpoint.integrity > 100 ||
+      (checkpoint.passageOpen !== undefined && typeof checkpoint.passageOpen !== 'boolean') ||
       new Set(checkpoint.capturedIds).size !== checkpoint.capturedIds.length ||
       checkpoint.capturedIds.some(id => !(checkpoint.lantern ? dimSpawns : verge.creatures).some(target => target.id === id)))) {
     throw new RangeError('Invalid dive checkpoint')
@@ -152,8 +166,12 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   const origin = bank === vergeMooring.id ? landing : verge.origin
   let tick = 0, accumulated = 0, integrity = checkpoint?.integrity ?? 100
   let contact: DiveSnapshot['contact'] = null, capture: DiveSnapshot['capture'] = null, threat: Threat | null = null
+  let passageOpen = checkpoint?.passageOpen ?? false
+  let currentRidden = false
+  let cooldownUntil = 0, activeUntil = 0, lastLightSpent = false
+  let echo: { id: string, point: Point, attached: boolean } | undefined
   function remainingTargets() {
-    const rareActive = Boolean(lantern && lantern.dimmed && lantern.fuel > 0) || contact?.targetId === emberWisp.id
+    const rareActive = Boolean(lantern && lantern.dimmed && lantern.fuel > 0) || contact?.targetId === emberWisp.id || echo?.id === emberWisp.id
     const all = targetsAt(seed, tick, physicsVersion, rareActive)
     return captured.size ? all.filter(target => !captured.has(target.id)) : all
   }
@@ -179,7 +197,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   if (!Array.isArray(commands)) throw new RangeError('Expected a dive recording command list')
   for (const cmd of commands) enqueue(cmd)
 
-  let physics = physicsVersion === 2 ? createHookPhysics(origin) : null
+  let physics = physicsVersion === 2 ? createHookPhysics(origin, speedLimit, storm) : null
   function dispose() {
     physics?.dispose()
     disposed = true
@@ -189,6 +207,8 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     events.push(targetId ? { type, tick, targetId } : { type, tick })
   }
   function finish(outcome: Terminal, targetId = contact?.targetId) {
+    if (echo && outcome === 'hauled') emit('echo-hauled', echo.id)
+    if (outcome !== 'hauled') echo = undefined
     phase = outcome
     terminal = true
     physics?.dispose()
@@ -205,7 +225,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     steer = velocity = { x: 0, y: 0 }
     if (physics) {
       physics.dispose()
-      physics = createHookPhysics(landing)
+      physics = createHookPhysics(landing, speedLimit, storm)
     }
   }
   function atOpenLanding() {
@@ -225,7 +245,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   }
   function legacyStep() {
     const magnitude = Math.hypot(steer.x, steer.y)
-    const scale = topSpeed / Math.max(1, magnitude)
+    const scale = speedLimit / Math.max(1, magnitude)
     const desired = { x: steer.x * scale, y: steer.y * scale }
     const change = distance(velocity, desired)
     if (change > 0) velocity = between(velocity, desired, Math.min(1, (magnitude ? 960 : 1250) * dt / change))
@@ -234,11 +254,25 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   function steerHook(before: DiveTarget[]) {
     const start = hook()
     const delta = physics ? physics.step(start, steer, tick) : legacyStep()
-    const end = moveHook(start, delta)
-    const extension = extendRoute(route, end, rig.reach)
+    if (titan && !passageOpen && (steer.x || steer.y)) {
+      const destination = { x: start.x + delta.x, y: start.y + delta.y }
+      if (!clearSegment(start, destination) && clearSegment(start, destination, hookRadius, true)) {
+        const paidOut = extendRoute(route, destination, rig.reach, true).route
+        if (!clearSegment(start, paidOut.points.at(-1)!)) {
+          passageOpen = true
+          emit('passage-opened')
+        }
+      }
+    }
+    const end = moveHook(start, delta, hookRadius, passageOpen)
+    const extension = extendRoute(route, end, rig.reach, passageOpen)
     const proposed = extension.route
     const tip = proposed.points.at(-1)!
-    const hit = sweptContact(start, tip, before, targets)
+    const hit = sweptContact(start, tip, before, targets, passageOpen)
+    if (!currentRidden && 'ridingCurrent' in delta && delta.ridingCurrent && distance(start, hit?.hook ?? tip) > 0) {
+      currentRidden = true
+      emit('current-ridden')
+    }
     reachLimited = extension.atReach && !hit
     if (mooring && !mooringOpen && touchesLanding(start, hit?.hook ?? tip)) {
       mooringOpen = true
@@ -249,7 +283,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       velocity = physics ? physics.constrain(start, delta, tip) : { x: (tip.x - start.x) / dt, y: (tip.y - start.y) / dt }
       return
     }
-    route = extendRoute(route, hit.hook, rig.reach).route
+    route = extendRoute(route, hit.hook, rig.reach, passageOpen).route
     const target = hit.target, stats = traits[target.species]
     if (hit.grazed) emit('grazed', target.id)
     if (stats.armor > rig.penetration) return finish('deflected', target.id)
@@ -263,14 +297,18 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     capture = { resistance: stats.resistance, maxResistance: stats.resistance, tension: 0, swing: 0, scraping: false, snagged: false }
     nextAttack = tick + 60 + 29
     emit('latched')
+    if (hasRule(uniqueRule.mawCoil) && stats.armor > 1 && integrity < 100) {
+      integrity = Math.min(100, integrity + 15)
+      emit('armor-restored')
+    }
   }
 
   function updateEmptyLine(light: LanternState) {
     const boss = targets.find(t => t.species === 'chain-eater')
-    const exposed = phase === 'steering' && boss && route.points.some((end, index) => {
+    const exposed = phase === 'steering' && !(storm && tick < activeUntil) && boss && route.points.some((end, index) => {
       if (index === 0) return false
       const closest = closestPoint(route.points[index - 1], end, boss)
-      return distance(closest, boss) <= 125 && clearSegment(closest, boss, 0)
+      return distance(closest, boss) <= 125 && clearSegment(closest, boss, 0, passageOpen)
     })
     if (!exposed) {
       exposure = 0
@@ -282,7 +320,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     exposure = 0
     integrity = Math.max(0, integrity - 25)
     emit('line-bitten')
-    if (!integrity) finish('broken')
+    if (integrity === 0 && !surviveBreak()) finish('broken')
   }
 
   function updateThreat(species: Species) {
@@ -309,46 +347,118 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     return moveHook(hook(), {
       x: latchOffset.x * offset - tangent.y * sideways,
       y: latchOffset.y * offset + tangent.x * sideways,
-    }, hookRadius)
+    }, hookRadius, passageOpen)
+  }
+  function surviveBreak() {
+    if (!hasRule(uniqueRule.lastLight) || lastLightSpent) return false
+    lastLightSpent = true
+    integrity = 1
+    if (capture) capture.tension = 0
+    emit('last-light')
+    return true
+  }
+
+  function echoCandidate() {
+    if (!capture || echo) return undefined
+    const emberVisible = lantern && lantern.dimmed && lantern.fuel > 0
+    return targets.filter(target => (target.id !== emberWisp.id || emberVisible) && target.id !== contact?.targetId && target.species === 'wisp' &&
+      distance(hook(), target) <= 125 && clearSegment(hook(), target, hookRadius, passageOpen))
+      .sort((a, b) => distance(hook(), a) - distance(hook(), b) || (a.id < b.id ? -1 : 1))[0]
+  }
+  function utilityEligible() {
+    if (terminal || tick < cooldownUntil) return false
+    if (titan) return Boolean(capture && capture.tension > 0)
+    if (storm) return Boolean(threat || exposure > 0)
+    return spectral && Boolean(echoCandidate())
+  }
+  function useUtility() {
+    if (!utilityEligible()) return
+    if (titan && capture) {
+      capture.tension = Math.max(0, capture.tension - 24)
+      activeUntil = tick + 60
+      emit('chain-stabilized')
+    } else if (storm) {
+      threat = null
+      exposure = 0
+      nextAttack = tick + 89
+      activeUntil = tick + 30
+      emit('surge-interrupted', contact?.targetId ?? 'chain-eater')
+    } else {
+      const target = echoCandidate()!
+      echo = { id: target.id, point: { x: target.x, y: target.y }, attached: false }
+      emit('echo-latched', target.id)
+    }
+    cooldownUntil = tick + (titan ? 300 : storm ? 240 : 360) - rig.utilityCooldownReduction
+  }
+  function collectEcho() {
+    if (!echo || echo.attached) return
+    // The winch holds the primary in place until the side line has reeled the
+    // Wisp across the clear segment checked at launch. A release loses both.
+    const remaining = distance(echo.point, hook()), travel = 260 * dt
+    if (remaining <= travel) {
+      echo.point = { ...hook() }
+      echo.attached = true
+    } else {
+      echo.point = between(echo.point, hook(), travel / remaining)
+    }
+  }
+  function damageMultiplier(mass: number, tension: number) {
+    let multiplier = 1
+    if (titan && mass >= 1.5 && tension < 60) multiplier *= 1.6
+    if (titan && mass === 1) multiplier *= 0.85
+    if (storm && tick < activeUntil) multiplier *= 1.2
+    if (spectral && mass >= 1.5) multiplier *= 0.8
+    if (hasRule(uniqueRule.weightOfSins) && mass >= 2) multiplier *= 1.35
+    if (hasRule(uniqueRule.unyieldingWinch) && tension > rig.safeTension) multiplier *= 1.4
+    return multiplier
   }
   function pull() {
     if (!capture) return
     const body = targets[catchIndex], mass = traits[body.species].mass
     const reeling = phase === 'reeling', previousStrain = capture.tension
     capture.swing += Math.max(-0.16, Math.min(0.16, (reeling ? swingInput : 0) - capture.swing))
-    const space = clearance(loadCenter(body.radius, capture.swing))
+    const space = clearance(loadCenter(body.radius, capture.swing), passageOpen)
     capture.scraping = route.length > 0 && space < body.radius + 3
     capture.snagged = capture.scraping && space < body.radius * 0.85
     let escaped = false
     updateThreat(body.species)
+    collectEcho()
+    const collecting = echo && !echo.attached
     const surge = threat?.stage === 'active'
     if (reeling) {
       const drag = capture.snagged ? 0.42 : capture.scraping ? 0.72 : 1
-      const retracted = retractRoute(route, rig.reelSpeed * drag * dt / mass)
-      if (mooringOpen && bank === 'town' && retractedAcrossLanding(route, retracted)) anchorAtLanding()
+      const retracted = collecting ? route : retractRoute(route, rig.reelSpeed * drag * dt / mass)
+      if (!collecting && mooringOpen && bank === 'town' && retractedAcrossLanding(route, retracted)) anchorAtLanding()
       else route = retracted
-      const remaining = capture.resistance - rig.hookPower * dt / mass
+      const remaining = capture.resistance - rig.hookPower * damageMultiplier(mass, capture.tension) * dt / mass
       capture.resistance = remaining < 1e-9 ? 0 : remaining
       const load = rig.tensionLoad * mass + (capture.scraping ? 17 : 0) + (surge ? 95 : 0)
-      capture.tension = Math.min(100, capture.tension + load * dt)
+      capture.tension = Math.min(100, capture.tension + load * dt * (titan && tick < activeUntil ? 0.5 : 1))
       if (surge && body.species === 'chain-eater') integrity = Math.max(0, integrity - 0.6)
     } else {
-      capture.tension = Math.max(0, capture.tension - (rig.reliefRate + (body.species === 'chain-eater' ? rig.bossReliefBonus : 0)) * dt)
+      const relief = rig.reliefRate + (body.species === 'chain-eater' ? rig.bossReliefBonus : 0) +
+        (hasRule(uniqueRule.fathomBell) && surge ? 30 : 0)
+      capture.tension = Math.max(0, capture.tension - relief * dt)
       const drift = rig.escapeSpeed + (surge && body.species === 'gutfin' ? 6 : 0)
-      if (drift > 0) {
-        const dir = outward(), end = moveHook(hook(), { x: dir.x * drift * dt, y: dir.y * drift * dt })
-        const extension = extendRoute(route, end, rig.reach)
+      if (drift > 0 && !collecting) {
+        const dir = outward(), end = moveHook(hook(), { x: dir.x * drift * dt, y: dir.y * drift * dt }, hookRadius, passageOpen)
+        const extension = extendRoute(route, end, rig.reach, passageOpen)
         route = extension.route
         escaped = extension.atReach
       }
     }
-    const wear = Math.max(0, capture.tension - rig.safeTension) * rig.wearCoefficient * dt
+    const wear = Math.max(0, capture.tension - rig.safeTension) * rig.wearCoefficient * dt * (storm ? 1.35 : 1)
     integrity = Math.max(0, integrity - wear)
+    if (echo) {
+      const childId = echo.id
+      const child = targets.find(target => target.id === childId)!
+      Object.assign(child, echo.attached ? hook() : echo.point)
+    }
     Object.assign(body, loadCenter(body.radius, capture.swing))
     if (previousStrain < 100 && capture.tension === 100) emit('stressed')
-    if (integrity === 0) finish('broken')
+    if (integrity === 0 && !surviveBreak()) finish('broken')
     else if (escaped) finish('escaped')
-    else if (route.length === 0 && capture.resistance === 0) finish('hauled')
+    else if (!collecting && route.length === 0 && capture.resistance === 0) finish('hauled')
   }
 
   function step() {
@@ -361,6 +471,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       if (cmd.type === 'dock') dock()
       if (cmd.type === 'lantern-toggle' && lantern) lantern.dimmed = !lantern.dimmed
       if (cmd.type === 'service') service()
+      if (cmd.type === 'utility') useUtility()
       if (cmd.type === 'steer' && phase === 'steering') steer = { x: cmd.x, y: cmd.y }
       if (cmd.type === 'reel-start' && phase === 'latched') { phase = 'reeling'; emit('reel-started') }
       if (cmd.type === 'reel-stop' && phase === 'reeling') { phase = 'latched'; swingInput = 0; emit('reel-stopped') }
@@ -379,6 +490,12 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       tick, phase, hook: { ...hook() }, velocity: { ...velocity }, route: route.points.map(p => ({ ...p })),
       length: route.length, reach: rig.reach, integrity, targets: targets.map(t => ({ ...t })),
       contact: contact && { ...contact }, capture: capture && { ...capture }, threat: threat && { ...threat },
+      ...((rig.build || passageOpen) ? { passage: { open: passageOpen } } : {}),
+      ...(rig.build ? { utility: {
+        name: titan ? 'Stabilize Chain' : storm ? 'Shock Pulse' : 'Spectral Hook',
+        cooldownTicks: Math.max(0, cooldownUntil - tick), activeTicks: Math.max(0, activeUntil - tick),
+        eligible: utilityEligible(), ...(echo && { echoTargetId: echo.id }),
+      } } : {}),
       ...(mooring && { mooring: { open: mooringOpen, nearby: nearLanding(hook()), bank } }),
       ...(lantern && { lantern: { ...lantern, radius: lightRadius(lantern), biteWarning: !terminal && exposure > 0, reachLimited } }),
     }

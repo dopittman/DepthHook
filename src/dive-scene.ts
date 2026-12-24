@@ -2,6 +2,7 @@ import { clearSegment, emberWisp, guidePath, verge, vergeMooring } from './caver
 import { createDiveRun, type DiveSnapshot, type DiveCheckpoint } from './dive.js'
 import type { Point } from './domain.js'
 import { diveRigTuning, divePartEffects, surveyRigTuning } from './dive-rig.js'
+import { caughtSpecimens } from './survey.js'
 import { checkpointBank, mountSurvey } from './survey-panel.js'
 import { hunts, starterRig, practiceParts, type Slot } from './practice.js'
 import { inLanternLight, makeChart, mountDive, interpolateDive } from './dive-renderer.js'
@@ -42,10 +43,10 @@ const phases: Record<DiveSnapshot['phase'], string> = {
 }
 const catchActive = (state: DiveSnapshot) => state.phase === 'latched' || state.phase === 'reeling'
 const ended = (state: DiveSnapshot) => state.phase !== 'steering' && !catchActive(state)
-const guidance = (from: Point, to: Point) => {
-  const path = guidePath(from, to)
+const guidance = (from: Point, to: Point, passageOpen = false) => {
+  const path = guidePath(from, to, passageOpen)
   // Steer toward the furthest currently unobstructed waypoint; the physics still owns every step.
-  return path.reverse().find(point => clearSegment(from, point, 7)) ?? path.at(-1)
+  return path.reverse().find(point => clearSegment(from, point, 7, passageOpen)) ?? path.at(-1)
 }
 
 async function start() {
@@ -85,7 +86,7 @@ async function start() {
   const arrows = new Set<string>()
   const arrowsDown = () => ({ x: Number(arrows.has('ArrowRight')) - Number(arrows.has('ArrowLeft')),
     y: Number(arrows.has('ArrowDown')) - Number(arrows.has('ArrowUp')) })
-  const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock' | 'service' | 'lantern-toggle') => run.enqueue({ tick: state.tick + 1, type })
+  const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock' | 'service' | 'lantern-toggle' | 'utility') => run.enqueue({ tick: state.tick + 1, type })
 
   function steer(x: number, y: number) {
     const round = (n: number) => Math.round(n * 1000) / 1000
@@ -190,6 +191,10 @@ async function start() {
       else pressPull()
     }
   }
+  function activateUtility() {
+    if (canPlay() && !paused && state.utility?.eligible && !ended(state)) command('utility')
+  }
+  button('utility').onclick = activateUtility
   window.addEventListener('keydown', event => {
     if (!canPlay() || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
     const target = event.target as HTMLElement
@@ -197,6 +202,10 @@ async function start() {
     if (target.matches('input,select,textarea') || target.isContentEditable) return
     if (event.code === 'KeyM' && !event.repeat) { chartPanel.open = !chartPanel.open; return }
     if (paused || ended(state)) return
+    if ((event.code === 'Digit1' || event.code === 'Numpad1') && !event.repeat && state.utility) {
+      event.preventDefault()
+      activateUtility()
+    }
     if (event.code === 'KeyL' && !event.repeat && !button('lantern').disabled) {
       event.preventDefault()
       command('lantern-toggle')
@@ -315,7 +324,7 @@ async function start() {
     if (pointer?.role === 'steer') aim = renderer.screenToWorld(pointer.point)
     else if (guiding) {
       const target = state.targets.find(t => t.id === guiding)
-      if (target && inLanternLight(state, target) && renderer.visible(target)) aim = guidance(state.hook, target)
+      if (target && inLanternLight(state, target) && renderer.visible(target)) aim = guidance(state.hook, target, state.passage?.open)
       if (!aim) guiding = ''
     }
     if (aim) {
@@ -367,6 +376,17 @@ async function start() {
         'Fork Landing · Descend from town to the first fork, then steer right to the landing.')
     }
     const latched = catchActive(state), terminal = ended(state)
+    const power = state.utility
+    element('power').hidden = !power || riding
+    if (power) {
+      setText(button('utility'), power.name + ' · 1')
+      button('utility').disabled = unavailable || terminal || !power.eligible || power.cooldownTicks > 0
+      const help = tuning.build === 1 ? 'Stabilize a heavy pull.' : tuning.build === 2 ?
+        'Pulse during a thrash or bite warning.' : 'Latch near a second small creature to cast an echo.'
+      setText(element('utility-state'), power.echoTargetId ? 'Echo tethered · haul to bank both' :
+        power.activeTicks > 0 ? power.name + ' active' : power.cooldownTicks > 0 ?
+          'Ready in ' + Math.ceil(power.cooldownTicks / 30) + ' s' : power.eligible ? 'Ready' : help)
+    }
     if (state.phase !== 'steering') guiding = ''
     const available = state.phase === 'steering' ? state.targets.filter(t => renderer.visible(t) && inLanternLight(state, t)) : []
     const ids = available.map(t => t.id).join('/')
@@ -450,6 +470,7 @@ async function start() {
       const startTick = state.tick
       const startMooring = state.mooring
       const hadService = state.lantern?.serviceUsed
+      const hadPassage = state.passage?.open
       const elapsed = Math.max(0, now - previous)
       if (!document.hidden && state.phase === 'steering' && Math.hypot(state.velocity.x, state.velocity.y) > 1) {
         scrollFrames.frames++
@@ -471,7 +492,7 @@ async function start() {
         const terminal = ended(state)
         const bankChanged = state.mooring?.bank !== startMooring?.bank
         const serviced = Boolean(!hadService && state.lantern?.serviceUsed)
-        if (survey && (terminal || bankChanged || serviced || state.mooring?.open !== startMooring?.open)) {
+        if (survey && (terminal || bankChanged || serviced || state.passage?.open !== hadPassage || state.mooring?.open !== startMooring?.open)) {
           const docked = bankChanged && run.events().some(event => event.tick > startTick && event.type === 'mooring-docked')
           survey.checkpoint(state, terminal, docked, serviced, hint.textContent ?? phases[state.phase])
         }
@@ -497,8 +518,9 @@ async function start() {
         seed = saved.seed
         rig = { ...saved.rig }
         const equipped = profile.rewards.map(r => r.item).filter(item => profile.equipped[item.slot] === item.id)
-        tuning = surveyRigTuning(rig, equipped, saved.modifier)
-        checkpoint = { capturedIds: saved.captures.map(capture => capture.targetId), integrity: saved.integrity,
+        tuning = surveyRigTuning(rig, equipped, saved.modifier, saved.loadout)
+        checkpoint = { capturedIds: caughtSpecimens(saved.captures).map(capture => capture.targetId), integrity: saved.integrity,
+          ...(profile.openPassage && { passageOpen: true }),
           lantern: saved.lantern ?? fullLantern(),
           mooring: { open: profile.openMoorings?.includes(vergeMooring.id) ?? false, start: checkpointBank(saved.origin) } }
         launch(surveyId !== saved.id, bellRide)

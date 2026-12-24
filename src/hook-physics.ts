@@ -35,7 +35,7 @@ export function waterCurrent(p: Point, tick: number): Point {
   }
 }
 
-export function createHookPhysics(origin: Point) {
+export function createHookPhysics(origin: Point, speedLimit = hookSpeedLimit, rideCurrents = false) {
   const world = new RAPIER.World({ x: 0, y: 0 })
   world.timestep = dt
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
@@ -49,9 +49,17 @@ export function createHookPhysics(origin: Point) {
   function step(start: Point, input: Point, tick: number) {
     const magnitude = Math.hypot(input.x, input.y)
     const water = waterCurrent(start, tick)
-    const thrust = thrustSpeed / Math.max(1, magnitude)
+    const along = magnitude > 0 ? (input.x * water.x + input.y * water.y) / magnitude : 0
+    // Conductive tackle can ride a strong countercurrent. Reflect its opposing
+    // component along the thrust axis, leaving lateral drift and the speed cap intact.
+    const ridingCurrent = rideCurrents && along < -12
+    if (ridingCurrent) {
+      water.x -= 2 * along * input.x / magnitude
+      water.y -= 2 * along * input.y / magnitude
+    }
+    const thrust = (speedLimit / hookSpeedLimit) * thrustSpeed / Math.max(1, magnitude)
     const desiredX = input.x * thrust + water.x, desiredY = input.y * thrust + water.y
-    const scale = Math.min(1, hookSpeedLimit / Math.max(1, Math.hypot(desiredX, desiredY))) / unitsPerMetre
+    const scale = Math.min(1, speedLimit / Math.max(1, Math.hypot(desiredX, desiredY))) / unitsPerMetre
     const velocity = body.linvel()
     const position = body.translation()
     body.resetForces(true)
@@ -59,7 +67,7 @@ export function createHookPhysics(origin: Point) {
     // even in a current, including after a cancelled pointer or keyboard input.
     if (magnitude === 0 && Math.hypot(velocity.x, velocity.y) < 0.3) {
       body.setLinvel({ x: 0, y: 0 }, true)
-      return { x: 0, y: 0 }
+      return { x: 0, y: 0, ridingCurrent }
     }
     const drag = magnitude > 0 ? 4.4 : 10
     body.addForce({
@@ -68,7 +76,7 @@ export function createHookPhysics(origin: Point) {
     }, true)
     world.step()
     const next = body.translation()
-    return { x: (next.x - position.x) * unitsPerMetre, y: (next.y - position.y) * unitsPerMetre }
+    return { x: (next.x - position.x) * unitsPerMetre, y: (next.y - position.y) * unitsPerMetre, ridingCurrent }
   }
 
   function constrain(start: Point, delta: Point, tip: Point) {

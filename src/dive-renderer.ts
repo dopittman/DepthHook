@@ -1,7 +1,7 @@
 import type PhaserAPI from 'phaser'
 import type { Point } from './domain.js'
 import type { DiveSnapshot } from './dive.js'
-import { emberWisp, verge, vergeMooring } from './cavern.js'
+import { emberWisp, verge, vergeMooring, weakPassage } from './cavern.js'
 import { tracePath } from './phaser.js'
 import { waterCurrent } from './hook-physics.js'
 import { underwaterPose } from './underwater.js'
@@ -143,6 +143,24 @@ function drawBell(ink: PhaserAPI.GameObjects.Graphics, { x, y }: Point) {
   ink.fillStyle(0xcfa66f).fillRect(x - 13, y - 4, 26, 4)
 }
 
+// The authored shaft runs beneath the first fork. Only its breakable section
+// changes; paint that section above the immutable terrain and beneath the light.
+function drawPassage(ink: PhaserAPI.GameObjects.Graphics, open: boolean) {
+  const { x, y, width, height } = weakPassage
+  ink.clear()
+  if (open) {
+    ink.fillStyle(0x182929).fillRect(x, y - 2, width, height + 4)
+    ink.lineStyle(2, 0x698273).lineBetween(x, y, x, y + height)
+    ink.lineBetween(x + width, y, x + width, y + height)
+  } else {
+    for (let i = 0; i < 5; i++) {
+      const left = x + 3 + i * 8
+      ink.lineStyle(2, 0xccaa78).lineBetween(left, y + 2, left + 7, y + 8)
+      ink.lineBetween(left + 7, y + 8, left + 3, y + 15)
+    }
+  }
+}
+
 export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
   await new Promise<void>((resolve, reject) => {
     const script = document.createElement('script')
@@ -163,6 +181,8 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
         try {
           for (const { id, image } of images) this.textures.addImage(id, image)
           terrain(this)
+          const passage = this.add.graphics()
+          let lastPassage: boolean | undefined
           const currents = this.add.graphics()
           const landing = this.add.graphics()
           const landingLabel = this.add.text(vergeMooring.x, vergeMooring.y + 13, vergeMooring.name, {
@@ -216,6 +236,11 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             origin.x = clamp(origin.x, 0, Math.max(0, verge.width - w))
             origin.y = clamp(origin.y, 0, Math.max(0, verge.height - h))
             camera.setScroll(origin.x, origin.y)
+            if (lastPassage !== state.passage?.open) {
+              lastPassage = state.passage?.open
+              if (lastPassage === undefined) passage.clear()
+              else drawPassage(passage, lastPassage)
+            }
             drawCurrents(currents, origin, w, h, state.tick, reduced)
             drawLight(focus, state.lantern?.radius)
             landing.clear()
@@ -247,6 +272,10 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
                 marks.lineStyle(1, 0xffb365, .8).strokeCircle(t.x, t.y, t.radius + 2)
                 marks.fillStyle(0xffb365).fillCircle(t.x, t.y - t.radius - 6, 2)
               }
+              if (state.utility?.echoTargetId === t.id) {
+                marks.lineStyle(1.8, 0xc7b1ff).lineBetween(state.hook.x, state.hook.y, t.x, t.y)
+                marks.strokeCircle(t.x, t.y, t.radius + 4)
+              }
               if (state.contact?.targetId === t.id) marks.lineStyle(1.4, 0xd2c39c).strokeCircle(t.x, t.y, t.radius + 3)
             }
             hook.setPosition(state.hook.x, state.hook.y).setRotation(angle).setVisible(!ridingBell)
@@ -275,13 +304,15 @@ export function makeChart(canvas: HTMLCanvasElement) {
     reset() { explored.clear(); lastKey = '' },
     draw(state: DiveSnapshot) {
       const col = Math.floor(state.hook.x / tileSize), row = Math.floor(state.hook.y / tileSize)
-      const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length, state.mooring?.open, state.lantern?.radius].join('/')
+      const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length, state.mooring?.open, state.lantern?.radius, state.passage?.open].join('/')
       if (key === lastKey) return
       lastKey = key
       const cols = rows[0].length
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const tile = { x: (col + dx + .5) * tileSize, y: (row + dy + .5) * tileSize }
-        if (rows[row + dy]?.[col + dx] === '.' && inLanternLight(state, tile)) explored.add((row + dy) * cols + col + dx)
+        const inPassage = state.passage?.open && tile.x >= weakPassage.x && tile.x < weakPassage.x + weakPassage.width &&
+          tile.y >= weakPassage.y && tile.y < weakPassage.y + weakPassage.height
+        if ((inPassage || rows[row + dy]?.[col + dx] === '.') && inLanternLight(state, tile)) explored.add((row + dy) * cols + col + dx)
       }
       const { width, height } = canvas
       const discovered = [...explored]

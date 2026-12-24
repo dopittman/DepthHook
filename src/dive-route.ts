@@ -15,22 +15,22 @@ export function routeLength(points: readonly Point[]) {
   return length
 }
 
-function tightened(points: readonly Point[], end: Point): ChainRoute {
+function tightened(points: readonly Point[], end: Point, passageOpen: boolean): ChainRoute {
   // Remove a bend only when the adjacent upstream segment can see the new
   // endpoint. This unwinds a retraced corner without shortcutting an island.
   let count = points.length
-  while (count >= 2 && clearSegment(points[count - 2], end, hookRadius)) count--
+  while (count >= 2 && clearSegment(points[count - 2], end, hookRadius, passageOpen)) count--
   const result = points.slice(0, count)
   if (distance(result[count - 1], end) > 0) result.push(end)
   return { points: result, length: routeLength(result) }
 }
 
-export function extendRoute(route: ChainRoute, destination: Point, reach: number) {
+export function extendRoute(route: ChainRoute, destination: Point, reach: number, passageOpen = false) {
   const start = route.points.at(-1)!
-  if (distance(start, destination) === 0 || !clearSegment(start, destination, hookRadius)) {
+  if (distance(start, destination) === 0 || !clearSegment(start, destination, hookRadius, passageOpen)) {
     return { route, atReach: false }
   }
-  const candidate = tightened(route.points, destination)
+  const candidate = tightened(route.points, destination, passageOpen)
   if (candidate.points.length > maxRoutePoints) return { route, atReach: false }
   if (candidate.length <= reach) return { route: candidate, atReach: false }
 
@@ -39,7 +39,7 @@ export function extendRoute(route: ChainRoute, destination: Point, reach: number
   let lo = 0, hi = 1, valid = route
   for (let i = 0; i < 20; i++) {
     const t = (lo + hi) / 2
-    const probe = tightened(route.points, between(start, destination, t))
+    const probe = tightened(route.points, between(start, destination, t), passageOpen)
     if (probe.length <= reach && probe.points.length <= maxRoutePoints) {
       valid = probe
       lo = t

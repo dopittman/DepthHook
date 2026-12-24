@@ -28,13 +28,13 @@ export function underwaterPose(state: DiveSnapshot, reduced: boolean) {
       const bow = Math.min(span / 12, 8) * Math.sin(Math.PI * t) * tautness *
         (0.25 * ripple + 0.75 * Math.tanh(crossFlow / 15))
       const sample = { x: p.x - dy / span * bow, y: p.y + dx / span * bow }
-      if (!clearSegment(chain[chain.length - 1], sample, 1)) {
+      if (!clearSegment(chain[chain.length - 1], sample, 1, state.passage?.open)) {
         chain.length = start
         break
       }
       chain.push(sample)
     }
-    if (!clearSegment(chain[chain.length - 1], b, 1)) chain.length = start
+    if (!clearSegment(chain[chain.length - 1], b, 1, state.passage?.open)) chain.length = start
     chain.push(b)
     paidOut += span
   }
