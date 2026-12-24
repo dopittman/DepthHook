@@ -19,6 +19,8 @@
       </details>
       <div id="survey-preview" hidden>
         <p>Bring these specimens back to your chain anchor in any order. Each haul banks its reward and saves the chain’s remaining integrity.</p>
+        <label for="survey-order">Contract</label><select id="survey-order"></select>
+        <p id="survey-pool"></p>
         <ul id="survey-targets"></ul>
         <p>Dim the lantern in the western pocket to lure an Ember Wisp worth 6 extra XP. Dim light gives you less warning of a bite.</p>
         <label for="survey-modifier">Current</label>
@@ -42,6 +44,10 @@
         <p id="build-description"></p>
         <details class="settings"><summary>Fit individual parts</summary><fieldset id="build-slots"><legend>Fitted equipment</legend></fieldset></details>
       </section>
+      <details class="settings" id="token-exchange" hidden><summary>Chain-Eater token exchange</summary>
+        <p id="token-balance"></p><label for="token-unique">Boss unique</label><select id="token-unique"></select>
+        <p id="token-effect"></p><button id="token-redeem">Redeem for 15 tokens</button>
+      </details>
       <div class="survey-bench">
         <details id="survey-storage" class="settings" hidden>
           <summary>Banked gear</summary>
@@ -70,6 +76,7 @@
         <div class="lantern-controls" id="dive-light" hidden>
           <label for="dive-fuel-meter">Lantern <span id="dive-fuel">Bright · 100%</span></label>
           <meter id="dive-fuel-meter" min="0" max="100" low="20" high="100" optimum="100" value="100"></meter>
+          <label id="dive-creep-label" hidden><input type="checkbox" id="dive-creep"> Creep slowly</label>
           <button id="dive-lantern" aria-keyshortcuts="L" disabled>Dim lantern</button>
         </div>
         <p class="resource-warning" id="dive-warning" role="status" aria-atomic="true"></p>
@@ -96,6 +103,9 @@
             <label>Hook <select id="dive-hook"></select></label><p id="dive-hook-effect"></p>
             <label>Chain <select id="dive-chain"></select></label><p id="dive-chain-effect"></p>
             <label>Winch <select id="dive-winch"></select></label><p id="dive-winch-effect"></p>
+            <label id="dive-practice-rig-label" hidden>Practice rig <select id="dive-practice-rig"><option value="manual">Surface fittings</option></select></label>
+            <label id="dive-mass-label" hidden>Practice catch mass <select id="dive-mass"><option value="1">Normal</option><option value=".75">Light · 75%</option><option value="1.5">Heavy · 150%</option></select></label>
+            <label id="dive-train-label" hidden>Practice behavior <select id="dive-train"><option value="classic">Free dive</option><option value="encounters">Verge encounter drills</option></select></label>
             <button disabled id="dive-fit">Fit parts &amp; dive</button>
           </fieldset>
           <p id="dive-fit-hint">Fit parts at the winch between dives.</p>

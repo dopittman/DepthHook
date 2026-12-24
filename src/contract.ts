@@ -1,3 +1,4 @@
+import { inventoryItems, validateExchanges, type Exchange } from './token-exchange.js'
 import { rollReward, validateReward, applyItems, type Reward, type RewardInput } from './rewards.js'
 import { practiceEncounter, type HuntId, type PracticeRig } from './practice.js'
 import { validateBuildLoadout, type BuildLoadout, type BuildSlot } from './build-gear.js'
@@ -51,6 +52,8 @@ interface LegacyProfile extends ProfileData {
 export interface Profile extends ProfileData {
   schemaVersion: 3
   buildLoadout?: BuildLoadout
+  exchanges?: Exchange[]
+  priedShell?: true
   openPassage?: boolean
   openMoorings?: 'fork-landing'[]
   survey: Survey | null
@@ -143,8 +146,9 @@ function validateInventory(value: Record<string, unknown>) {
       index++
     }
   }
+  const inventory = value.schemaVersion === 3 ? inventoryItems(value as unknown as Profile) : profile.rewards.map(r => r.item)
   for (const [slot, id] of Object.entries(value.equipped)) {
-    requireField(profile.rewards.some(reward => reward.item.id === id && reward.item.slot === slot), 'Invalid equipped item')
+    requireField(inventory.some(item => item.id === id && item.slot === slot), 'Invalid equipped item')
   }
   return index
 }
@@ -152,9 +156,11 @@ function validateInventory(value: Record<string, unknown>) {
 export function validateProfile(value: unknown): asserts value is Profile {
   requireField(record(value) && value.schemaVersion === 3, 'Unsupported profile version')
   validateCheckpoint(value)
+  validateExchanges(value as unknown as Profile)
   const legacyReceipts = validateInventory(value)
   if (value.buildLoadout !== undefined) validateBuildLoadout(value.buildLoadout)
   requireField(value.openPassage === undefined || typeof value.openPassage === 'boolean', 'Invalid passage checkpoint')
+  requireField(value.priedShell === undefined || value.priedShell === true, 'Invalid shell checkpoint')
   validateSurveyLedger(value as unknown as Profile, legacyReceipts)
 }
 
@@ -203,7 +209,7 @@ function allowEquipment(profile: Profile) {
 
 export function equipItem(profile: Profile, id: string): Profile {
   allowEquipment(profile)
-  const item = profile.rewards.find(reward => reward.item.id === id)?.item
+  const item = inventoryItems(profile).find(item => item.id === id)
   requireField(item, 'Unknown inventory item')
   return { ...profile, equipped: { ...profile.equipped, [item.slot]: id } }
 }

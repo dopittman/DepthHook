@@ -1,3 +1,6 @@
+import { createProfileStore } from './profile-store.js'
+import { buildPresets } from './build-gear.js'
+import { inventoryItems } from './token-exchange.js'
 import { clearSegment, emberWisp, guidePath, verge, vergeMooring } from './cavern.js'
 import { createDiveRun, type DiveSnapshot, type DiveCheckpoint } from './dive.js'
 import type { Point } from './domain.js'
@@ -43,10 +46,10 @@ const phases: Record<DiveSnapshot['phase'], string> = {
 }
 const catchActive = (state: DiveSnapshot) => state.phase === 'latched' || state.phase === 'reeling'
 const ended = (state: DiveSnapshot) => state.phase !== 'steering' && !catchActive(state)
-const guidance = (from: Point, to: Point, passageOpen = false) => {
-  const path = guidePath(from, to, passageOpen)
+const guidance = (from: Point, to: Point, passageOpen = false, layoutSeed?: number) => {
+  const path = guidePath(from, to, passageOpen, layoutSeed)
   // Steer toward the furthest currently unobstructed waypoint; the physics still owns every step.
-  return path.reverse().find(point => clearSegment(from, point, 7, passageOpen)) ?? path.at(-1)
+  return path.reverse().find(point => clearSegment(from, point, 7, passageOpen, layoutSeed)) ?? path.at(-1)
 }
 
 async function start() {
@@ -55,6 +58,12 @@ async function start() {
   const options = new URLSearchParams(location.search)
   const practice = options.get('mode') === 'practice'
   element('lantern-help').hidden = practice
+  element('mass-label').hidden = element('train-label').hidden = !practice
+  const practiceRig = element<HTMLSelectElement>('practice-rig')
+  element('practice-rig-label').hidden = !practice
+  const savedPractice = practice ? await createProfileStore().peek().catch(() => undefined) : undefined
+  if (savedPractice) practiceRig.add(new Option('My workshop rig', 'saved'))
+  for (const preset of buildPresets.filter(p => p.id !== 'starter')) practiceRig.add(new Option(preset.name, preset.id))
   const requested = options.has('seed') ? Number(options.get('seed')) : NaN
   const explicitSeed = Number.isInteger(requested) && requested >= 0 && requested <= 0xffffffff ? requested : undefined
   let seed = explicitSeed ?? 42
@@ -88,10 +97,12 @@ async function start() {
     y: Number(arrows.has('ArrowDown')) - Number(arrows.has('ArrowUp')) })
   const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock' | 'service' | 'lantern-toggle' | 'utility') => run.enqueue({ tick: state.tick + 1, type })
 
+  const creep = element<HTMLInputElement>('creep')
   function steer(x: number, y: number) {
     const round = (n: number) => Math.round(n * 1000) / 1000
     const magnitude = Math.max(1, Math.hypot(x, y))
-    const next = { x: round(x / magnitude), y: round(y / magnitude) }
+    const speed = state.phase === 'steering' && checkpoint?.encounters && creep.checked ? .28 : 1
+    const next = { x: round(speed * x / magnitude), y: round(speed * y / magnitude) }
     if (next.x !== lastSteer.x || next.y !== lastSteer.y) {
       run.enqueue({ type: 'steer', tick: state.tick + 1, ...next })
       lastSteer = next
@@ -276,6 +287,8 @@ async function start() {
   button('skip-ride').onclick = finishRide
   function launch(clearChart: boolean, bellRide = false) {
     resetInputs()
+    creep.checked = false
+    element('creep-label').hidden = !checkpoint?.encounters
     run.dispose()
     run = createDiveRun(seed, [], tuning, 2, checkpoint)
     state = run.snapshot()
@@ -297,7 +310,14 @@ async function start() {
     if (!practice) return
     seed = (seed + 1) >>> 0
     rig = { ...selected }
-    tuning = diveRigTuning(rig)
+    checkpoint = element<HTMLSelectElement>('train').value === 'encounters' ? { encounters: true, layoutSeed: seed, capturedIds: [], integrity: 100, lantern: fullLantern() } : undefined
+    const preset = buildPresets.find(p => p.id === practiceRig.value)
+    if (practiceRig.value === 'saved' && savedPractice) {
+      rig = { ...savedPractice.workshopRig ?? starterRig }
+      const items = inventoryItems(savedPractice).filter(item => savedPractice.equipped[item.slot] === item.id)
+      tuning = surveyRigTuning(rig, items, 'standard', savedPractice.buildLoadout)
+    } else tuning = preset ? surveyRigTuning(rig, [], 'standard', preset.loadout) : diveRigTuning(rig)
+    tuning = { ...tuning, massScale: Number(element<HTMLSelectElement>('mass').value) }
     launch(true)
   }
   restart.onclick = startNext
@@ -324,7 +344,7 @@ async function start() {
     if (pointer?.role === 'steer') aim = renderer.screenToWorld(pointer.point)
     else if (guiding) {
       const target = state.targets.find(t => t.id === guiding)
-      if (target && inLanternLight(state, target) && renderer.visible(target)) aim = guidance(state.hook, target, state.passage?.open)
+      if (target && inLanternLight(state, target) && renderer.visible(target)) aim = guidance(state.hook, target, state.passage?.open, state.layoutSeed)
       if (!aim) guiding = ''
     }
     if (aim) {
@@ -451,9 +471,10 @@ async function start() {
       deflected: 'The hook glanced off armor.', broken: state.contact ? 'Chain integrity depleted.' : 'The Chain-Eater bit through your empty line.',
       hauled: landing?.bank === vergeMooring.id ? 'Catch hauled to Fork Landing.' : 'Catch hauled to the surface.'
     }
+    if (practice && terminal) messages[state.phase] += ' Practice · ' + (state.tick / 30).toFixed(1) + ' s · ' + (100 - state.integrity).toFixed(1) + ' wear.'
     const capture = state.capture
     setText(hint, riding ? 'The chain will run from the Bell at Fork Landing.' : paused ? 'Dive paused.' : terminal ? messages[state.phase] :
-      state.threat?.label ?? (capture?.snagged ? 'Load snagged. Slide sideways while pulling to swing clear.' :
+      state.threat?.label ?? state.encounter?.cue ?? (capture?.snagged ? 'Load snagged. Slide sideways while pulling to swing clear.' :
       capture?.scraping ? 'Load scraping. Swing while pulling to ease strain.' :
       capture && state.length < .1 && capture.resistance > 0 ? 'Resistance remains. Keep pulling to secure the catch.' : messages[state.phase]))
   }
@@ -470,6 +491,7 @@ async function start() {
       const startTick = state.tick
       const startMooring = state.mooring
       const hadService = state.lantern?.serviceUsed
+      const hadPriedShell = state.priedShell
       const hadPassage = state.passage?.open
       const elapsed = Math.max(0, now - previous)
       if (!document.hidden && state.phase === 'steering' && Math.hypot(state.velocity.x, state.velocity.y) > 1) {
@@ -492,7 +514,7 @@ async function start() {
         const terminal = ended(state)
         const bankChanged = state.mooring?.bank !== startMooring?.bank
         const serviced = Boolean(!hadService && state.lantern?.serviceUsed)
-        if (survey && (terminal || bankChanged || serviced || state.passage?.open !== hadPassage || state.mooring?.open !== startMooring?.open)) {
+        if (survey && (terminal || bankChanged || serviced || state.priedShell !== hadPriedShell || state.passage?.open !== hadPassage || state.mooring?.open !== startMooring?.open)) {
           const docked = bankChanged && run.events().some(event => event.tick > startTick && event.type === 'mooring-docked')
           survey.checkpoint(state, terminal, docked, serviced, hint.textContent ?? phases[state.phase])
         }
@@ -517,9 +539,10 @@ async function start() {
         const saved = profile.survey!
         seed = saved.seed
         rig = { ...saved.rig }
-        const equipped = profile.rewards.map(r => r.item).filter(item => profile.equipped[item.slot] === item.id)
+        const equipped = inventoryItems(profile).filter(item => profile.equipped[item.slot] === item.id)
         tuning = surveyRigTuning(rig, equipped, saved.modifier, saved.loadout)
         checkpoint = { capturedIds: caughtSpecimens(saved.captures).map(capture => capture.targetId), integrity: saved.integrity,
+          ...(saved.rulesVersion === 2 && { encounters: true, layoutSeed: saved.seed, priedShell: profile.priedShell }),
           ...(profile.openPassage && { passageOpen: true }),
           lantern: saved.lantern ?? fullLantern(),
           mooring: { open: profile.openMoorings?.includes(vergeMooring.id) ?? false, start: checkpointBank(saved.origin) } }

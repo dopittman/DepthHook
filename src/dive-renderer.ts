@@ -1,7 +1,7 @@
 import type PhaserAPI from 'phaser'
 import type { Point } from './domain.js'
 import type { DiveSnapshot } from './dive.js'
-import { emberWisp, verge, vergeMooring, weakPassage } from './cavern.js'
+import { cavernRows, emberWisp, verge, vergeMooring, weakPassage } from './cavern.js'
 import { tracePath } from './phaser.js'
 import { waterCurrent } from './hook-physics.js'
 import { underwaterPose } from './underwater.js'
@@ -48,9 +48,10 @@ function makeLanternLight(scene: PhaserAPI.Scene) {
   }
 }
 
-function terrain(scene: PhaserAPI.Scene) {
+function terrain(scene: PhaserAPI.Scene, layoutSeed?: number) {
   const ink = scene.make.graphics()
-  const { rows, tileSize: size, width, height, origin } = verge
+  const rows = cavernRows(layoutSeed)
+  const { tileSize: size, width, height, origin } = verge
   ink.fillStyle(0x182929).fillRect(0, 0, width, height)
   for (let row = 0; row < rows.length; row++) {
     for (let col = 0; col < rows[row].length; col++) {
@@ -104,12 +105,13 @@ function terrain(scene: PhaserAPI.Scene) {
   }
   ink.generateTexture('verge-terrain', width, height)
   ink.destroy()
-  scene.add.image(0, 0, 'verge-terrain').setOrigin(0)
+  return scene.add.image(0, 0, 'verge-terrain').setOrigin(0).setDepth(-1)
 }
 
-function drawCurrents(ink: PhaserAPI.GameObjects.Graphics, origin: Point, width: number, height: number, tick: number, reduced: boolean) {
+function drawCurrents(ink: PhaserAPI.GameObjects.Graphics, origin: Point, width: number, height: number, tick: number, reduced: boolean, layoutSeed?: number) {
   ink.clear()
-  const { tileSize, rows } = verge
+  const { tileSize } = verge
+  const rows = cavernRows(layoutSeed)
   const endRow = Math.min(rows.length, Math.ceil((origin.y + height) / tileSize))
   const endCol = Math.min(rows[0].length, Math.ceil((origin.x + width) / tileSize))
   for (let row = Math.floor(origin.y / tileSize); row < endRow; row++) {
@@ -117,7 +119,7 @@ function drawCurrents(ink: PhaserAPI.GameObjects.Graphics, origin: Point, width:
       if (rows[row][col] !== '.') continue
       const seed = 31 * row + 17 * col
       const center = { x: (col + .5) * tileSize + seed % 11 - 5, y: (row + .5) * tileSize + seed % 9 - 4 }
-      const flow = waterCurrent(center, reduced ? 0 : tick)
+      const flow = waterCurrent(center, reduced ? 0 : tick, layoutSeed)
       const speed = Math.hypot(flow.x, flow.y)
       if (speed < 1) continue
       const dx = flow.x / speed, dy = flow.y / speed
@@ -180,7 +182,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
       create() {
         try {
           for (const { id, image } of images) this.textures.addImage(id, image)
-          terrain(this)
+          let background = terrain(this), layoutSeed: number | undefined
           const passage = this.add.graphics()
           let lastPassage: boolean | undefined
           const currents = this.add.graphics()
@@ -211,6 +213,12 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
           }
           queueMicrotask(() => this.game.loop.sleep())
           resolve({ worldToScreen, screenToWorld, visible, draw: (state, reduced, ridingBell) => {
+            if (layoutSeed !== state.layoutSeed) {
+              layoutSeed = state.layoutSeed
+              background.destroy()
+              this.textures.remove('verge-terrain')
+              background = terrain(this, layoutSeed)
+            }
             const resized = width !== host.clientWidth || height !== host.clientHeight
             if (resized) {
               width = Math.max(1, host.clientWidth)
@@ -241,7 +249,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               if (lastPassage === undefined) passage.clear()
               else drawPassage(passage, lastPassage)
             }
-            drawCurrents(currents, origin, w, h, state.tick, reduced)
+            drawCurrents(currents, origin, w, h, state.tick, reduced, layoutSeed)
             drawLight(focus, state.lantern?.radius)
             landing.clear()
             landingLabel.setVisible(Boolean(state.mooring))
@@ -297,12 +305,15 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
 
 export function makeChart(canvas: HTMLCanvasElement) {
   const context = canvas.getContext('2d')!
-  const { rows, tileSize, origin } = verge
+  const { tileSize, origin } = verge
+  let layoutSeed: number | undefined
   const explored = new Set<number>()
   let lastKey = ''
   return {
     reset() { explored.clear(); lastKey = '' },
     draw(state: DiveSnapshot) {
+      if (layoutSeed !== state.layoutSeed) { explored.clear(); lastKey = ''; layoutSeed = state.layoutSeed }
+      const rows = cavernRows(layoutSeed)
       const col = Math.floor(state.hook.x / tileSize), row = Math.floor(state.hook.y / tileSize)
       const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length, state.mooring?.open, state.lantern?.radius, state.passage?.open].join('/')
       if (key === lastKey) return

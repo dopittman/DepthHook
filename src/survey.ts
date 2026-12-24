@@ -1,3 +1,5 @@
+import { inventoryItems } from './token-exchange.js'
+import { orderUnlocked, satisfiesObjective, vergeOrders, type Order } from './verge-orders.js'
 import { validateBuildLoadout, type BuildLoadout } from './build-gear.js'
 import { fullLantern, isLanternState, type LanternState } from './lantern.js'
 import { emberWisp, verge, vergeMooring } from './cavern.js'
@@ -30,6 +32,8 @@ export interface Survey {
   integrity: number
   lantern?: LanternState
   serviceAttempt?: number
+  rulesVersion?: 2
+  order?: Order
   targets: HuntId[]
   captures: BankedCatch[]
   failures: number
@@ -67,9 +71,9 @@ function bankIntegrityLimit(previous: number, species: HuntId, baseId?: string) 
   return previous
 }
 
-function objectivesMet(captures: readonly BankedCatch[]) {
+function objectivesMet(survey: Survey, captures: readonly BankedCatch[]) {
   const banked = caughtSpecimens(captures)
-  return stages.every(species => banked.some(capture => capture.species === species))
+  return survey.targets.every(species => banked.some(capture => satisfiesObjective(survey.order, species, capture)))
 }
 
 function originFor(profile: Profile, bank: DiveBank): Point {
@@ -112,11 +116,12 @@ export function serviceSurvey(profile: Profile, attemptId: string, dimmed: boole
   } }
 }
 
-export function beginSurvey(profile: Profile, seed: number, rig = profile.workshopRig ?? starterRig, modifier: ContractModifier = 'standard', start: DiveBank = 'town'): Profile {
+export function beginSurvey(profile: Profile, seed: number, rig = profile.workshopRig ?? starterRig, modifier: ContractModifier = 'standard', start: DiveBank = 'town', order: Order = 'survey'): Profile {
   if (profile.survey?.status === 'active') return profile
   requireField(profile.contract?.status !== 'active', 'Finish the active cast contract first')
   requireField(count(seed) && seed <= maxSeed, 'Invalid survey seed')
   requireField(Object.hasOwn(contractModifiers, modifier), 'Unknown survey modifier')
+  requireField(Object.hasOwn(vergeOrders, order) && orderUnlocked(profile, order), 'Order unavailable')
   validateRig(rig)
   const surveyHistory = profile.survey ? [...profile.surveyHistory, profile.survey] : profile.surveyHistory
   const usedSeeds = new Set(surveyHistory.map(survey => survey.seed))
@@ -125,7 +130,7 @@ export function beginSurvey(profile: Profile, seed: number, rig = profile.worksh
   return {
     ...profile, surveyHistory,
     survey: {
-      id, seed, origin: originFor(profile, start), integrity: 100, lantern: fullLantern(), targets: [...stages], captures: [],
+      id, seed, origin: originFor(profile, start), integrity: 100, lantern: fullLantern(), rulesVersion: 2, order, targets: [...vergeOrders[order].targets], captures: [],
       ...(profile.buildLoadout && { loadout: { ...profile.buildLoadout } }),
       failures: 0, attemptId: surveyAttempt(id, 1), rig: { ...rig }, modifier, equipmentLocked: true, status: 'active',
     },
@@ -154,8 +159,8 @@ export function settleSurvey(profile: Profile, attemptId: string, outcome: 'haul
   if (alreadyBanked.some(capture => capture.targetId === targetId)) return profile
   // A unique may recover wear during a pull. Preserve the item reference when
   // the receipt exceeds the previous bank, including after later gear swaps.
-  const recovery = typeof integrity === 'number' && integrity > survey.integrity ? profile.rewards.find(({ item }) =>
-    profile.equipped[item.slot] === item.id && bankIntegrityLimit(survey.integrity, target.species, item.baseId) >= integrity)?.item : undefined
+  const recovery = typeof integrity === 'number' && integrity > survey.integrity ? inventoryItems(profile).find(item =>
+    profile.equipped[item.slot] === item.id && bankIntegrityLimit(survey.integrity, target.species, item.baseId) >= integrity) : undefined
   requireField(validIntegrity(integrity, bankIntegrityLimit(survey.integrity, target.species, recovery?.baseId)), 'Invalid banked chain integrity')
   const destination = bank ?? (survey.origin.x === vergeMooring.x && survey.origin.y === vergeMooring.y ? vergeMooring.id : 'town')
   const origin = originFor(profile, destination)
@@ -173,7 +178,7 @@ export function settleSurvey(profile: Profile, attemptId: string, outcome: 'haul
     capture.echo = { targetId: echo.id, species: echo.species, transactionId: receipt(survey.id, echo.id) }
   }
   const captures = [...survey.captures, capture]
-  const completed = objectivesMet(captures)
+  const completed = objectivesMet(survey, captures)
   const rewards = caughtSpecimens([capture]).map((entry, i) =>
     rollSurveyReward(source(survey, entry, i === 0 && profile.banked.length === 0, attempt)))
   return {
@@ -215,8 +220,14 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
     validateRig(survey.rig)
     if (survey.loadout !== undefined) validateBuildLoadout(survey.loadout)
     requireField(Object.hasOwn(contractModifiers, survey.modifier) && typeof survey.equipmentLocked === 'boolean', 'Invalid survey equipment')
-    requireField(Array.isArray(survey.targets) && survey.targets.length === stages.length &&
-      stages.every(species => survey.targets.includes(species)), 'Unknown survey objectives')
+    requireField(survey.rulesVersion === undefined ? survey.order === undefined : survey.rulesVersion === 2 && Object.hasOwn(vergeOrders, survey.order!), 'Unknown survey rules')
+    if (survey.order === 'elite' || survey.order === 'boss') {
+      const source = survey.order === 'elite' ? 'wisp' : 'chain-eater'
+      requireField(profile.rewards.slice(0, bankIndex).some(r => r.item.provenance.species === source), 'Order unlock missing')
+    }
+    const objectives = survey.order ? vergeOrders[survey.order].targets : stages
+    requireField(Array.isArray(survey.targets) && survey.targets.length === objectives.length &&
+      objectives.every(species => survey.targets.includes(species)), 'Unknown survey objectives')
     requireField(Array.isArray(survey.captures) && count(survey.failures), 'Missing survey progress')
     requireField(survey.lantern === undefined || isLanternState(survey.lantern), 'Invalid saved lantern')
     const serviced = survey.serviceAttempt
@@ -227,7 +238,7 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
     let previousAttempt = 0
     let previousIntegrity = 100
     for (const capture of survey.captures) {
-      requireField(!stages.every(species => speciesSeen.has(species)), 'Catch after survey completion')
+      requireField(!objectives.every(species => speciesSeen.has(species)), 'Catch after survey completion')
       requireField(record(capture), 'Invalid survey catch')
       requireField(capture.bank === undefined || capture.bank === 'town' ||
         (capture.bank === vergeMooring.id && profile.openMoorings?.includes(vergeMooring.id)), 'Unknown survey bank')
@@ -236,9 +247,9 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
       previousAttempt = capture.attempt
       let limit = previousIntegrity
       if (capture.recoveryItem !== undefined) {
-        const index = profile.rewards.findIndex(r => r.item.id === capture.recoveryItem)
-        requireField(index >= 0 && index < bankIndex, 'Invalid recovery item')
-        limit = bankIntegrityLimit(limit, capture.species, profile.rewards[index].item.baseId)
+        const part = inventoryItems(profile, bankIndex).find(item => item.id === capture.recoveryItem)
+        requireField(part, 'Invalid recovery item')
+        limit = bankIntegrityLimit(limit, capture.species, part.baseId)
         requireField(limit > previousIntegrity, 'Incompatible recovery item')
       }
       requireField(validIntegrity(capture.integrity, limit), 'Invalid banked chain integrity')
@@ -257,11 +268,11 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
           profile.banked[bankIndex] === entry.transactionId, 'Invalid survey receipt')
         validateSurveyReward(profile.rewards[bankIndex], source(survey, entry, bankIndex === 0, capture.attempt))
         seen.add(entry.targetId)
-        speciesSeen.add(entry.species)
+        if (satisfiesObjective(survey.order, entry.species, entry)) speciesSeen.add(entry.species)
         bankIndex++
       }
     }
-    const complete = objectivesMet(survey.captures)
+    const complete = objectivesMet(survey, survey.captures)
     const severed = survey.status === 'severed'
     requireField(!severed || survey.failures > 0, 'Missing final chain break')
     const attempt = survey.captures.length + survey.failures + (complete || severed ? 0 : 1)

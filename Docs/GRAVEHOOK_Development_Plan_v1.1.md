@@ -446,3 +446,15 @@ On seed 42, the same western Gutfin was hauled at full integrity with each loane
 **Browser verification.** Keyboard Titan opened the shortcut, reloaded and hauled the Chain-Eater through it. Portrait touch Storm interrupted the Gutfin. Portrait touch Thousand Hooks banked the Gutfin and Ember Wisp together, continued the survey and reloaded with both receipts intact and both creatures removed. Each browser trace matched its headless event history and terminal snapshot at 30 and 60 fps. All 88 unit tests passed. The historical cast and renderer checks also passed.
 
 **Next owner.** The primary coordinates P3.2 encounter actions and seeded routes between fixed landmarks. The developer owns the deferred S8 first-time sessions. Physical iPhone observations for these builds are still open.
+
+### Continuing through the backlog
+
+The developer moved playtests and tuning to the end of implementation. The primary owns the remaining tickets, with automated parity, browser, progression and save verification at each checkpoint. P3.2 is in progress on seeded passages, encounter actions, focused orders, practice and the boss token exchange. Physical observations, public distribution and release signoff retain their named owners.
+
+### P3.2 · The changing Verge
+
+The board offers a full survey, quick Wisp haul and Shardback salvage. Banking a Wisp opens the optional Ember hunt. Banking a Chain-Eater opens repeat boss orders. The exchange trades 15 boss tokens for a chosen unique. Practice supports altered mass, encounter drills and a copy of the workshop rig without spending fuel or awarding gear on the saved profile.
+
+All 256 corridor combinations connect the fixed landmarks. The longest measured route from the Bell to the boss uses 72.7 m of the starter 80 m chain. Seed 42 preserves the historical layout. The checkpoint records the rules for new surveys and leaves earlier surveys on their historical rules. Tests cover the starter hook peeling a Shardback plate from below, the Ember Wisp fleeing a fast approach, the boss pursuing the line and both Wrestle phases after the evasion.
+
+Keyboard and portrait Chromium checks covered service, dim-light capture, the town shortcut, an interrupted lunge, the paired haul and trace parity at 30 and 60 fps. A portrait exchange spent 15 earned tokens, reloaded the selected unique and used it on a heavy practice pull without changing the profile. The primary owns integration of P3.3 passives and crafting. Human observations remain scheduled for the end.

@@ -22,19 +22,19 @@ export function underwaterPose(state: DiveSnapshot, reduced: boolean) {
     for (let j = 1; j < count; j++) {
       const t = j / count
       const p = { x: a.x + dx * t, y: a.y + dy * t }
-      const flow = waterCurrent(p, state.tick)
+      const flow = waterCurrent(p, state.tick, state.layoutSeed)
       const crossFlow = (flow.y * dx - flow.x * dy) / span
       const ripple = Math.sin((paidOut + span * t) / 46 - state.tick / 18)
       const bow = Math.min(span / 12, 8) * Math.sin(Math.PI * t) * tautness *
         (0.25 * ripple + 0.75 * Math.tanh(crossFlow / 15))
       const sample = { x: p.x - dy / span * bow, y: p.y + dx / span * bow }
-      if (!clearSegment(chain[chain.length - 1], sample, 1, state.passage?.open)) {
+      if (!clearSegment(chain[chain.length - 1], sample, 1, state.passage?.open, state.layoutSeed)) {
         chain.length = start
         break
       }
       chain.push(sample)
     }
-    if (!clearSegment(chain[chain.length - 1], b, 1, state.passage?.open)) chain.length = start
+    if (!clearSegment(chain[chain.length - 1], b, 1, state.passage?.open, state.layoutSeed)) chain.length = start
     chain.push(b)
     paidOut += span
   }

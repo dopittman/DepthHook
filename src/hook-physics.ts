@@ -21,21 +21,22 @@ function flowBand(y: number, center: number, width: number) {
   return weight * weight * (3 - 2 * weight)
 }
 
-export function waterCurrent(p: Point, tick: number): Point {
+export function waterCurrent(p: Point, tick: number, layoutSeed?: number): Point {
   // A westward crossflow at the fork, opposing vertical flows down the two
   // channels and an eastward wash in the boss chamber. The winch is sheltered.
   const fork = flowBand(p.y, 239, 89)
   const channels = flowBand(p.y, 424, 170)
   const chamber = flowBand(p.y, 860, 160)
   const side = Math.max(-1, Math.min(1, (p.x - 408) / 108))
-  const strength = 0.74 + 0.26 * tide(tick, 240)
+  const tideOffset = layoutSeed === undefined || layoutSeed === 42 ? 0 : layoutSeed % 240
+  const strength = 0.74 + 0.26 * tide(tick + tideOffset, 240)
   return {
     x: strength * (-30 * fork + 37 * chamber),
     y: strength * (-38 * side * channels + 8 * chamber),
   }
 }
 
-export function createHookPhysics(origin: Point, speedLimit = hookSpeedLimit, rideCurrents = false) {
+export function createHookPhysics(origin: Point, speedLimit = hookSpeedLimit, rideCurrents = false, layoutSeed?: number) {
   const world = new RAPIER.World({ x: 0, y: 0 })
   world.timestep = dt
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
@@ -48,7 +49,7 @@ export function createHookPhysics(origin: Point, speedLimit = hookSpeedLimit, ri
   // and paid-out chain constrain the resulting displacement once per tick.
   function step(start: Point, input: Point, tick: number) {
     const magnitude = Math.hypot(input.x, input.y)
-    const water = waterCurrent(start, tick)
+    const water = waterCurrent(start, tick, layoutSeed)
     const along = magnitude > 0 ? (input.x * water.x + input.y * water.y) / magnitude : 0
     // Conductive tackle can ride a strong countercurrent. Reflect its opposing
     // component along the thrust axis, leaving lateral drift and the speed cap intact.

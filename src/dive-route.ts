@@ -15,22 +15,22 @@ export function routeLength(points: readonly Point[]) {
   return length
 }
 
-function tightened(points: readonly Point[], end: Point, passageOpen: boolean): ChainRoute {
+function tightened(points: readonly Point[], end: Point, passageOpen: boolean, layoutSeed?: number): ChainRoute {
   // Remove a bend only when the adjacent upstream segment can see the new
   // endpoint. This unwinds a retraced corner without shortcutting an island.
   let count = points.length
-  while (count >= 2 && clearSegment(points[count - 2], end, hookRadius, passageOpen)) count--
+  while (count >= 2 && clearSegment(points[count - 2], end, hookRadius, passageOpen, layoutSeed)) count--
   const result = points.slice(0, count)
   if (distance(result[count - 1], end) > 0) result.push(end)
   return { points: result, length: routeLength(result) }
 }
 
-export function extendRoute(route: ChainRoute, destination: Point, reach: number, passageOpen = false) {
+export function extendRoute(route: ChainRoute, destination: Point, reach: number, passageOpen = false, layoutSeed?: number) {
   const start = route.points.at(-1)!
-  if (distance(start, destination) === 0 || !clearSegment(start, destination, hookRadius, passageOpen)) {
+  if (distance(start, destination) === 0 || !clearSegment(start, destination, hookRadius, passageOpen, layoutSeed)) {
     return { route, atReach: false }
   }
-  const candidate = tightened(route.points, destination, passageOpen)
+  const candidate = tightened(route.points, destination, passageOpen, layoutSeed)
   if (candidate.points.length > maxRoutePoints) return { route, atReach: false }
   if (candidate.length <= reach) return { route: candidate, atReach: false }
 
@@ -39,7 +39,7 @@ export function extendRoute(route: ChainRoute, destination: Point, reach: number
   let lo = 0, hi = 1, valid = route
   for (let i = 0; i < 20; i++) {
     const t = (lo + hi) / 2
-    const probe = tightened(route.points, between(start, destination, t), passageOpen)
+    const probe = tightened(route.points, between(start, destination, t), passageOpen, layoutSeed)
     if (probe.length <= reach && probe.points.length <= maxRoutePoints) {
       valid = probe
       lo = t

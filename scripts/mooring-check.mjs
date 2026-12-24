@@ -72,6 +72,9 @@ try {
     assert.deepEqual((await state()).hook, landing);
     await press('survey-retreat');
     await view('workshop');
+    // Fixed-route mooring regression uses distinct seeds with the same corridor pieces.
+    await page.goto(new URL('/?seed=0', page.url()).href);
+    await page.locator('#survey-action:enabled').waitFor();
     await press('survey-action');
     await view('preview');
     await start.selectOption('fork-landing');
@@ -139,6 +142,7 @@ try {
     else { await page.locator('#dive-stage').focus(); await page.keyboard.press('l'); }
     await page.clock.runFor(100);
     assert.ok((await state()).lantern.dimmed);
+    await page.locator('#dive-creep').check();
     await steerTo(emberWisp, s => s.phase === 'latched');
     assert.equal((await state()).contact.targetId, emberWisp.id);
     await haulToLanding();
@@ -185,6 +189,8 @@ try {
     assert.match(await page.locator('#survey-notice').innerText(), /empty line/i);
 
     // A town departure can see its dwindling chain before reaching the stop.
+    await page.goto(new URL('/?seed=233', page.url()).href);
+    await page.locator('#survey-action:enabled').waitFor();
     await press('survey-action');
     await view('preview');
     await press('survey-action');

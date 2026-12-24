@@ -12,9 +12,8 @@ export class StaleProfileError extends Error {
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    // Older tabs may interpret a five-slot rig or a paired haul as a
-    // corrupt save. Fence off their recovery logic before they can read or write.
-    const request = indexedDB.open(databaseName, 4);
+    // Prevent older clients from rolling back valid orders and equipment on recovery.
+    const request = indexedDB.open(databaseName, 5);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(slot)) request.result.createObjectStore(slot);
     };
@@ -95,6 +94,11 @@ function watermark(record: Stored): number {
 
 export function createProfileStore() {
   return {
+    // Practice can borrow the local rig without initializing, migrating or repairing a save.
+    peek(): Promise<Profile | undefined> {
+      return update(record => record ? readable(record.primary) ?? readable(record.backup) : undefined);
+    },
+
     load(): Promise<{ profile: Profile; notice: string }> {
       return update((record, store) => {
         if (!record) {

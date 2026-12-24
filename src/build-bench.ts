@@ -1,3 +1,4 @@
+import { inventoryItems } from './token-exchange.js'
 import { buildChoices, buildPartName, buildPresets, buildSlots, starterBuildLoadout, type BuildSlot } from './build-gear.js'
 import { equipItem, type Profile } from './contract.js'
 import { practiceParts, starterRig } from './practice.js'
@@ -27,7 +28,7 @@ export function mountBuildBench(change: (update: (profile: Profile) => Profile) 
     select.onchange = () => {
       const value = select.value
       change(profile => {
-        const item = profile.rewards.find(r => r.item.id === value)?.item
+        const item = inventoryItems(profile).find(item => item.id === value)
         if (item) return equipItem(profile, item.id)
         const equipped = { ...profile.equipped }
         delete equipped[slot]
@@ -49,7 +50,7 @@ export function mountBuildBench(change: (update: (profile: Profile) => Profile) 
     preset.value = Object.keys(profile.equipped).length ? '' : matching?.id ?? ''
     description.textContent = preset.value ? matching!.description : 'Your fitted parts set the rig’s handling. The core supplies its utility.'
     for (const { slot, select, hint } of controls) {
-      const acquired = profile.rewards.map(r => r.item).filter(item => item.slot === slot)
+      const acquired = inventoryItems(profile).filter(item => item.slot === slot)
       const loans = buildChoices(slot)
       const rig = profile.workshopRig ?? starterRig
       const fallback = slot === 'core' || slot === 'relic' ? 'Empty slot' :

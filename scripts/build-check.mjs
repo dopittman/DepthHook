@@ -37,7 +37,11 @@ try {
       await page.reload();
       await waitLive();
       assert.ok((await state()).passage.open);
-      await steerTo({ x:408, y:890 }, s => s.phase === 'latched');
+      await press('dive-lantern');
+      await steerTo({ x:408, y:890 }, s => s.encounter?.cue.startsWith('It is following'));
+      await steerTo({ x:408, y:710 }, s => s.encounter?.cue.startsWith('The Chain-Eater is tired'));
+      const tired = (await state()).targets.find(target => target.id === 'chain-eater');
+      await steerTo(tired, s => s.phase === 'latched');
       assert.equal((await state()).contact.targetId, 'chain-eater');
     } else {
       if (preset === 'thousand') await press('dive-lantern');
