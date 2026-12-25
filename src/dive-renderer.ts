@@ -1,4 +1,5 @@
 import { choosePhaserRenderer } from './phaser-backend.js'
+import { createCreatureSprites, sheetKey, swimFrameSize, vergeModels } from './creature-sprites.js'
 import { whiteEel } from './chase-items.js'
 import { oddaRubble } from './town.js'
 import type PhaserAPI from 'phaser'
@@ -184,10 +185,10 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
     script.onerror = () => reject(new Error('Phaser could not load'))
     document.head.append(script)
   })
-  const images = await Promise.all(['hook', 'wisp', 'gutfin', 'shardback', 'chain-eater', 'shale'].map(async id => {
+  const images = await Promise.all(['hook','shale',...vergeModels.map(sheetKey)].map(async id => {
     const image = new Image()
-    const art: Record<string, string> = { hook: 'brass-hook.webp', wisp: 'verge-wisp.webp', shale: 'verge-shale.webp' }
-    image.src = './' + (art[id] ?? id + '.svg')
+    const art: Record<string, string> = { hook: 'brass-hook.webp', shale: 'verge-shale.webp' }
+    image.src = './' + (art[id] ?? id + '.webp')
     await image.decode()
     return { id, image }
   }))
@@ -195,7 +196,10 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
     class Cavern extends Phaser.Scene {
       create() {
         try {
-          for (const { id, image } of images) this.textures.addImage(id, image)
+          for (const { id, image } of images) {
+            if (id.startsWith('creature-')) this.textures.addSpriteSheet(id,image,{frameWidth:swimFrameSize,frameHeight:swimFrameSize})
+            else this.textures.addImage(id,image)
+          }
           let background = terrain(this), layoutSeed: number | undefined, grateOpen = false
           const passage = this.add.graphics()
           let lastPassage: boolean | undefined
@@ -205,11 +209,9 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             fontFamily: 'Georgia, serif', fontSize: '12px', color: '#f1dfbc', backgroundColor: '#1c2825', padding: { x: 4, y: 1 },
           }).setOrigin(.5, 0)
           const drawLight = makeLanternLight(this)
-          const sprites = new Map<string, PhaserAPI.GameObjects.Image>([...verge.creatures, emberWisp, whiteEel].map(target => [
-            target.id, this.add.image(target.x, target.y, target.species).setDisplaySize(target.radius * 2, target.radius * 2)
-          ]))
-          const marks = this.add.graphics()
-          const hook = this.add.image(verge.origin.x, verge.origin.y, 'hook').setOrigin(hookEye.x, hookEye.y).setDisplaySize(16, 21)
+          const sprites = createCreatureSprites(this,1)
+          const marks = this.add.graphics().setDepth(2)
+          const hook = this.add.image(verge.origin.x, verge.origin.y, 'hook').setOrigin(hookEye.x, hookEye.y).setDisplaySize(16, 21).setDepth(3)
           const camera = this.cameras.main.setOrigin(0, 0)
           let origin = { x: 0, y: 0 }, zoom = 1, width = 0, height = 0
           let previousHook: Point | undefined
@@ -306,15 +308,12 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
                 }
               }
             }
-            for (const sprite of sprites.values()) sprite.setVisible(false)
+            sprites.begin()
             for (const t of state.targets) {
               if (ridingBell || !inLanternLight(state, t)) continue
-              const sprite = sprites.get(t.id)!
-              const pulling = state.contact?.targetId === t.id
-              const pulse = reduced ? 0 : Math.sin(state.tick / (state.threat ? 3 : 12))
-              sprite.setPosition(t.x, t.y).setVisible(true).setRotation(reduced ? 0 : pulse * (pulling ? .09 : .035))
-              sprite.setDisplaySize(t.radius * (2 + .04 * pulse), t.radius * (2 - .04 * pulse))
-              if (t.id === whiteEel.id) sprite.setTint(0xfff3db).setDisplaySize(35, 12)
+              const model = t.id === whiteEel.id ? 'white-eel' : t.id === emberWisp.id ? 'ember-wisp' : t.species
+              const danger = state.contact?.targetId===t.id ? state.threat?.stage : undefined
+              sprites.show(t.id,model,t,t.radius*2.65,state.tick,reduced, danger==='active' ? 0xffccb0 : 0xffffff,danger)
               if (t.id === emberWisp.id) {
                 marks.lineStyle(1, 0xffb365, .8).strokeCircle(t.x, t.y, t.radius + 2)
                 marks.fillStyle(0xffb365).fillCircle(t.x, t.y - t.radius - 6, 2)

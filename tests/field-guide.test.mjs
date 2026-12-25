@@ -77,7 +77,7 @@ test('live Wisp lessons respond to a bend, a tension release and the final pull'
 test('the opening Wisp route teaches its corner and release on the way to a real haul at both frame rates', () => {
   const first = diveRecordings.find(recording => recording.id === 'verge-steer-and-haul-v2')
   for (const fps of [30, 60]) {
-    const run = createDiveRun(first.seed, first.commands, { reach: 800 })
+    const run = createDiveRun(first.seed, first.commands, { reach: 800 },first.version)
     try {
       const cues = new Set()
       let released = false, final

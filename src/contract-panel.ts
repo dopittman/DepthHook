@@ -21,7 +21,7 @@ export function mountContract(scene: Scene) {
   const modifierHint = document.querySelector<HTMLElement>('#contract-modifier-hint')!
   for (const [id, entry] of Object.entries(contractModifiers)) modifier.add(new Option(entry.label, id))
   const breach = document.querySelector<HTMLElement>('#contract-breach')!
-  const specimen = document.querySelector<HTMLImageElement>('#breach-specimen')!
+  const specimen = document.querySelector<HTMLElement>('#breach-specimen')!
   const payout = document.querySelector<HTMLElement>('#breach-reward')!
   const retained = document.querySelector<HTMLElement>('#contract-retained')!
   const skip = document.querySelector<HTMLButtonElement>('#contract-skip')!
@@ -182,7 +182,7 @@ export function mountContract(scene: Scene) {
     modifierHint.textContent = contractModifiers[modifier.value as ContractModifier].description
     breach.hidden = view !== 'breach'
     if (view === 'breach' && latest) {
-      specimen.src = './' + latest.item.provenance.species + '.svg'
+      specimen.style.backgroundImage = 'url(./creature-' + latest.item.provenance.species + '.webp)'
       payout.textContent = hunts[latest.item.provenance.species].label + ' surfaced with ' + latest.item.name +
         ' · +' + latest.xp + ' XP · ' + latest.materialCount + ' × ' + latest.material +
         (latest.bossTokens ? ' · +1 boss token' : '')

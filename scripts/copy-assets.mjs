@@ -4,6 +4,10 @@ import { createHash } from 'node:crypto';
 import { verifyDiveRecordings } from './dive-replay.mjs';
 
 verifyDiveRecordings();
+const { vergeModels, regionalModels, sheetKey } = await import('../dist/creature-sprites.js');
+for (const id of [...vergeModels, ...regionalModels]) {
+  await copyFile('Art/creatures/' + id + '.webp', 'dist/' + sheetKey(id) + '.webp');
+}
 
 for (const asset of ['breach.mp3', 'town-winch.webp', 'verge-wisp.webp', 'brass-hook.webp', 'verge-shale.webp', 'cast.html', 'dive.html', 'dive.css', 'style.css', 'shaft.svg', 'wisp.svg', 'hook.svg', 'gutfin.svg', 'shardback.svg', 'chain-eater.svg']) {
   await copyFile(asset, `dist/${asset}`);

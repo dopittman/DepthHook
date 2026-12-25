@@ -112,7 +112,7 @@ try {
     await page.locator('#dive-trace').click();
     const file = await downloaded;
     const trace = JSON.parse(await readFile(await file.path(), 'utf8'));
-    assert.equal(trace.version, 2);
+    assert.equal(trace.version, 3);
     assert.equal(await page.evaluate(() => Phaser.VERSION), '4.3.0');
     assert.deepEqual(trace.snapshot, current);
     assert.ok(trace.scrollingFrames.frames > 0 && trace.scrollingFrames.elapsedMs > 0);

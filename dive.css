@@ -88,7 +88,8 @@ input { accent-color:var(--brass); width:19px; height:19px }
 #survey-preview p { max-width:65ch }
 #survey-targets { list-style:none; display:flex; flex-wrap:wrap; gap:8px; padding:0 }
 #survey-targets li { display:flex; align-items:center; gap:9px; border:1px solid var(--edge); background:#202f28; padding:6px 12px 6px 6px }
-#survey-targets img { width:38px; height:38px; object-fit:contain }
+.specimen-portrait { display:inline-block; flex:none; background-size:800% 800%; background-position:28.5714% 0; background-repeat:no-repeat }
+#survey-targets .specimen-portrait { width:38px; height:38px }
 #survey-modifier,#survey-start { margin-left:8px; max-width:100% }
 #survey-start-hint { color:var(--muted) }
 .survey-actions { gap:8px }
@@ -98,7 +99,7 @@ input { accent-color:var(--brass); width:19px; height:19px }
 #survey-breach { margin:14px 0 }
 #survey-breach h3,#survey-breach p { margin:0 }
 #survey-breach h3 { font:24px Georgia,serif }
-#survey-breach img { object-fit:contain; background:#20362f; border:1px solid var(--edge) }
+#survey-specimen { width:80px; height:80px; background-color:#20362f; border:1px solid var(--edge) }
 #survey-panel[data-view=dive] { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding:8px 12px }
 #survey-panel[data-view=dive] .survey-heading { gap:4px 12px }
 #survey-panel[data-view=dive] h2 { font-size:19px }
@@ -136,7 +137,7 @@ input { accent-color:var(--brass); width:19px; height:19px }
 #build-slots select { max-width:100% }
 #survey-description[draggable=true] { cursor:grab }
 #survey-breach { background:linear-gradient(108deg,#34453b,#1d2a24 70%); border-block:1px solid #988161; padding:12px }
-#survey-breach img { border-radius:50%; box-shadow:0 0 0 4px #a58d6033 }
+#survey-specimen { border-radius:50%; box-shadow:0 0 0 4px #a58d6033 }
 @media (prefers-reduced-motion:no-preference) {
   html:not(.reduced-motion) #survey-panel[data-view=breach] #survey-specimen { animation:surface-haul .4s ease-out }
   @keyframes surface-haul { from { transform:translateY(10px) rotate(-5deg); opacity:.5 } to { transform:none; opacity:1 } }

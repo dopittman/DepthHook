@@ -252,9 +252,10 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
         'In these waters · Wisp, Gutfin, armored Shardback, Ember Wisp and Chain-Eater. Bank a Wisp to unlock the Ember hunt. Your first Chain-Eater opens repeat boss hunts.'
 
       get('survey-targets').replaceChildren(...targets.map(id => {
-        const li = document.createElement('li'), image = new Image()
-        image.src = id === 'wisp' ? './verge-wisp.webp' : './' + id + '.svg'
-        image.alt = ''
+        const li = document.createElement('li'), image = document.createElement('span')
+        image.className = 'specimen-portrait'
+        image.setAttribute('aria-hidden','true')
+        image.style.backgroundImage = 'url(./creature-'+(selected==='elite' ? 'ember-wisp' : id)+'.webp)'
         li.append(image, (selected === 'elite' ? 'Ember Wisp' : hunts[id].label) + (active && completed.includes(id) ? ' · Banked' : ''))
         return li
       }))
@@ -294,7 +295,8 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
       const species = reward.item.provenance.species
       const eel = reward.item.provenance.targetId === whiteEel.id
       const ember = reward.item.provenance.targetId === emberWisp.id
-      get<HTMLImageElement>('survey-specimen').src = species === 'wisp' ? './verge-wisp.webp' : './' + species + '.svg'
+      const model = eel ? 'white-eel' : ember ? 'ember-wisp' : species
+      get('survey-specimen').style.backgroundImage = 'url(./creature-'+model+'.webp)'
       get('survey-catch').textContent = (eel ? 'White Eel' : ember ? 'Ember Wisp' : hunts[species].label) + ' banked'
       get('survey-payout').textContent = [reward.item.name, '+' + reward.xp + ' XP' + (ember ? ' (includes +6 XP for the Ember Wisp)' : ''),
         reward.materialCount + ' × ' + reward.material, reward.bossTokens ? '+1 boss token' : '',

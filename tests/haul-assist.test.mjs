@@ -19,7 +19,7 @@ const west = diveRecordings.find(r => r.id === 'verge-left-fork-v2')
 const short = diveRecordings.find(r => r.id === 'verge-grazing-touch-v2')
 
 test('assistance requires a manual latch, a cleared standard order, five primary hauls and a known target', () => {
-  const run = createDiveRun(42, short.commands)
+  const run = createDiveRun(42, short.commands, {}, short.version)
   const familiar = quick(clearedQuick(5))
   const start = run.snapshot()
   assert.match(assistEligibility(start, familiar), /Latch/)
@@ -47,7 +47,7 @@ test('a mastered Gutfin releases for warning and high tension; compare manual an
   }
   p = beginSurvey(p, 42)
   function returnHome(assisted) {
-    const run = createDiveRun(42, west.commands)
+    const run = createDiveRun(42, west.commands, {}, west.version)
     const latch = run.advance(west.endTick * (1000 / 30))
     assert.equal(assistEligibility(latch, p), undefined)
     const reasons = new Set()

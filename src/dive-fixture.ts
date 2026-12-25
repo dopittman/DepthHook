@@ -50,6 +50,10 @@ const currentGraze = [down, steer(29, -1, 0)]
 const currentGrazeEvents = [event(47, 'grazed', 'wisp'), event(47, 'latched', 'wisp')]
 export const diveRecordings: DiveRecording[] = [
   {
+    id: 'verge-swimming-wisp-v3', version: 3, seed: 42, commands: [down, steer(25, -1, 0), reel(43)], endTick: 192,
+    expectedEvents: [event(42, 'latched', 'wisp'), event(43, 'reel-started', 'wisp'), event(192, 'hauled', 'wisp')],
+  },
+  {
     id: 'verge-steer-and-haul-v2', version: 2, seed: 42, commands: [down, steer(25, -1, 0), reel(43)], endTick: 192,
     expectedEvents: [event(42, 'latched', 'wisp'), event(43, 'reel-started', 'wisp'), event(192, 'hauled', 'wisp')],
   },

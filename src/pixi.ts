@@ -1,3 +1,4 @@
+import { swimCycle, swimFrameSize } from './creature-sprites.js'
 import { chainPoints, chainColor, spoolSpoke, creatureArt, contactHalo } from './chain.js'
 import type { Snapshot } from './domain.js'
 import type { ShaftAssets, ShaftRenderer } from './renderer.js'
@@ -38,7 +39,12 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
   resize()
   new ResizeObserver(resize).observe(host)
 
-  const sprites = new Map<string, InstanceType<typeof PIXI.Sprite>>()
+  const textures = Object.fromEntries(Object.entries(assets.creatures).map(([id,img])=>{
+    const source=PIXI.Texture.from(img).source
+    return [id,Array.from({length:64},(_,i)=>new PIXI.Texture({source,frame:new PIXI.Rectangle(
+      (i%8)*swimFrameSize, Math.floor(i/8)*swimFrameSize, swimFrameSize,swimFrameSize)}))]
+  }))
+  const sprites = new Map<string,{image: InstanceType<typeof PIXI.Sprite>,cycle:ReturnType<typeof swimCycle>}>()
   return {
     draw(state: Snapshot) {
       lines.clear()
@@ -51,20 +57,24 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
       lines.moveTo(180, 22).lineTo(spoke.x, spoke.y).stroke({ color: 0xeed6a1, width: 2 })
       for (const [id, sprite] of sprites) {
         if (!state.targets.some(target => target.id === id)) {
-          sprite.destroy()
+          sprite.image.destroy()
           sprites.delete(id)
         }
       }
       for (const target of state.targets) {
-        let sprite = sprites.get(target.id)
-        if (!sprite) {
-          sprite = PIXI.Sprite.from(assets.creatures[creatureArt(target.id)])
-          sprite.anchor.set(0.5)
-          wisps.addChild(sprite)
-          sprites.set(target.id, sprite)
+        const model = creatureArt(target.id)
+        let actor = sprites.get(target.id)
+        if (!actor) {
+          const image = new PIXI.Sprite(textures[model][0])
+          image.anchor.set(.5)
+          wisps.addChild(image)
+          actor={image,cycle:swimCycle(target.id)}
+          sprites.set(target.id,actor)
         }
-        sprite.position.set(target.x, target.y)
-        sprite.width = sprite.height = target.radius * 2
+        const cue = target.id===state.contact?.targetId ? state.threat?.stage : undefined
+        actor.image.texture = textures[model][actor.cycle(model,target,state.tick,motion.matches,cue)]
+        actor.image.position.set(target.x,target.y)
+        actor.image.width = actor.image.height = target.radius*2.65
         if (halo && target.id === state.contact?.targetId) {
           lines.circle(target.x, target.y, target.radius * halo.scale).stroke({ color: halo.color, width: 2 })
         }

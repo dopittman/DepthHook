@@ -6,9 +6,10 @@ import { fieldRegion, quarryIds, tools, toolPassages, type FieldTool } from './f
 import { reduceMotion, gameKey } from './input-settings.js'
 import type PhaserAPI from 'phaser'
 import type { Point } from './domain.js'
-import { regionForOrder, type CampaignRegion } from './campaign-content.js'
-import { createExpeditionRun } from './hollow-encounter.js'
+import { allOrders, regionForOrder, type CampaignRegion } from './campaign-content.js'
+import { createExpeditionRun, currentExpeditionVersion } from './hollow-encounter.js'
 import { tracePath } from './phaser.js'
+import { createCreatureSprites, regionalModels, sheetKey, swimFrameSize } from './creature-sprites.js'
 import { drawSteelChain, hookEye, type ChainPose } from './chain-art.js'
 
 declare const Phaser: typeof PhaserAPI
@@ -76,13 +77,32 @@ function paintCavern(scene: PhaserAPI.Scene, region: CampaignRegion, tool?: Fiel
   }
 }
 
-function jelly(ink: Ink, p: Point, radius: number, wave: number) {
-  ink.fillStyle(0x96cdbd, .9).fillEllipse(p.x, p.y - 1, radius * 2, radius * 1.18)
-  ink.fillStyle(0xd2f9dd).fillCircle(p.x - radius * .3, p.y - radius * .32, 1.7)
-  for (let n = -1; n <= 1; n++) {
-    const x = p.x + n * radius * .55
-    ink.lineStyle(1.4, 0x94e8d1, .86).lineBetween(x, p.y + 2, x + wave, p.y + radius * 1.35)
+const quarryTint = {
+  'glass-chorister':0xc1fff0, 'needle-bell':0x92ffa4, 'widow-mantle':0xd1abda, 'cold-cantor':0xaee2ff,
+  'chalk-pilgrim':0xffedcf, 'brass-widow':0xf9c67b, 'blind-sacristan':0xd4ccff, 'ink-witness':0xada0e6,
+  'keel-shadow':0x9cb9d7, 'vesper-eater':0xf5c6ee, dawnless:0xb8b4d9
+} as const
+type Shoal = ReturnType<typeof createCreatureSprites>
+function paintSwimmers(shoal:Shoal, s:ExpeditionFrame, previous:ExpeditionFrame, blend:number, reduced:boolean) {
+  shoal.begin()
+  const pose = <T extends Point>(p:T, old:Point|undefined) => blend>=1 || !old ? p :
+    {...p,x:old.x+(p.x-old.x)*blend,y:old.y+(p.y-old.y)*blend}
+  for (const target of s.targets) {
+    if (target.id==='reliquary' || target.id==='cursed-reliquary') continue
+    const point = pose(target,previous.targets.find(t=>t.id===target.id))
+    const tint = s.quarry?.stage==='hunt' && s.quarry.target===target.id ? quarryTint[s.quarry.id] : 0xffffff
+    if (target.id === 'bell-jellies') {
+      if (s.contact === target.id) {
+        for (const [i,x,y] of [[0,-6,0],[1,5,4],[2,2,-5]]) {
+          shoal.show('school-'+i,'bell-jellies',{...point,x:point.x+x,y:point.y+y},18,s.tick,reduced,tint)
+        }
+      } else s.school.forEach((j,i)=>shoal.show('school-'+i,'bell-jellies',pose(j,previous.school[i]),23,s.tick,reduced,tint))
+    } else {
+      shoal.show(target.id,target.id,point,target.radius*2.85,s.tick,reduced,tint)
+    }
   }
+  const shade = s.contact === 'hollow-leviathan' ? 0xcfd9ff : s.contact === 'ossuary-saint' ? 0xf1d4ad : 0xffffff
+  s.adds.forEach((p,i)=>shoal.show('brood-'+i,'brood',pose(p,previous.adds[i]),18,s.tick,reduced,shade))
 }
 function paintCatch(ink: Ink, s: ExpeditionFrame, reduced: boolean, pose: ChainPose) {
   ink.clear()
@@ -116,51 +136,24 @@ function paintCatch(ink: Ink, s: ExpeditionFrame, reduced: boolean, pose: ChainP
         ink.fillStyle(accent).fillTriangle(px-4,py,px+4,py,px+Math.cos(angle)*8,py+Math.sin(angle)*8)
       }
     }
-    if (target.id === 'bell-jellies' && s.contact === target.id) {
-      jelly(ink, { x: x - 7, y }, 7, wave)
-      jelly(ink, { x: x + 5, y: y + 4 }, 8, -wave)
+    if (target.id === 'ossuary-saint' && s.armor) {
+      ink.lineStyle(2, s.armor.open ? 0x98ffe6 : 0x946f66).beginPath()
+        .arc(x,y,target.radius*.85,.32*Math.PI,.68*Math.PI).strokePath()
     }
-    if (target.id === 'salt-witness') {
-      ink.fillStyle(0x9b8174).fillTriangle(x - 13, y + 17, x + 13, y + 17, x, y - 7)
-      ink.fillStyle(0xe4d7b7).fillEllipse(x, y - 7, 14, 17)
-      ink.lineStyle(2, 0x785655).lineBetween(x - 5, y - 7, x + 4, y - 5)
-      ink.lineStyle(1, 0xc4d9d5).strokeCircle(x, y - 6, 15 + wave)
-    } else if (target.id === 'ossuary-saint') {
-      ink.fillStyle(0x51404b).fillEllipse(x, y, 70, 55)
-      for (let plate = -2; plate <= 2; plate++) {
-        const offset = plate * 12
-        ink.fillStyle(plate % 2 ? 0xb3a289 : 0xd5c4a2).fillEllipse(x + offset, y - 7 + Math.abs(plate) * 3, 18, 35)
-      }
-      ink.lineStyle(3, 0xd3b671).beginPath().arc(x, y - 15, 24, Math.PI, Math.PI * 2).strokePath()
-      ink.fillStyle(s.armor?.open ? 0x88efe2 : 0x87675d).fillEllipse(x, y + 17, s.armor?.open ? 28 : 16, s.armor?.open ? 10 : 5)
-    } else if (target.id === 'hollow-leviathan') {
-      const phase = s.bossPhase ?? 1
-      for (let rib = 6; rib >= 0; rib--) {
-        const cx = x + rib * 9, cy = y + Math.sin(rib * .75) * (6 + wave) + rib * 2
-        ink.fillStyle(0x254f5c).fillEllipse(cx, cy, 35 - rib * 3, 42 - rib * 4)
-        ink.lineStyle(1.5, 0x9bc8c7).beginPath().arc(cx, cy, 15 - rib * 1.4, Math.PI * .65, Math.PI * 1.5).strokePath()
-      }
-      for (let eye = 0; eye < phase; eye++) ink.fillStyle(s.cue.startsWith('Lunge!') ? 0xff9868 : 0xe1eeca).fillCircle(x - 8 + eye * 7, y - 6, 2.6)
-    } else if (target.id === 'reliquary' || target.id === 'cursed-reliquary') {
+    if (target.id === 'hollow-leviathan' && (s.bossPhase ?? 1)>1) {
+      for (let i=0;i<(s.bossPhase ?? 1);i++) ink.fillStyle(0xf1e7ad).fillCircle(x-4+i*4,y-target.radius-4,1.5)
+    }
+    if (target.id === 'reliquary' || target.id === 'cursed-reliquary') {
       ink.fillStyle(target.id === 'cursed-reliquary' ? 0x865965 : 0x397370).fillRoundedRect(x - 13, y - 10, 26, 22, 3)
       ink.lineStyle(2, 0xf0c885).strokeRoundedRect(x - 13, y - 10, 26, 22, 3)
       ink.lineStyle(2, 0xe0b275).lineBetween(x - 11, y - 8, x + 11, y + 10).lineBetween(x - 11, y + 10, x + 11, y - 8)
       ink.fillStyle(0xdcecae).fillCircle(x, y, 3)
-    } else if (target.id === 'mawspawn') {
-      ink.fillStyle(0x6c547f).fillEllipse(x, y, 74, 53)
-      ink.lineStyle(2.5, 0xc7acde).strokeEllipse(x, y, 72, 51)
-      for (const side of [-1, 1]) {
-        ink.fillStyle(0xa88eae).fillTriangle(x + side * 14, y + 7, x + side * 33, y + 8, x + side * (39 + wave), y + 29)
-        ink.lineStyle(2, 0x9a82bb).lineBetween(x + side * 24, y - 18, x + side * 47, y - 29 + wave)
-      }
-      ink.fillStyle(0x261c3a).fillEllipse(x, y + 4, 28, 22)
-      const warning = s.cue.startsWith('Lunge!'), stunned = s.cue.startsWith('Mantle exposed')
-      ink.fillStyle(stunned ? 0xb3f6e0 : warning ? 0xff825b : 0xf4c79e).fillEllipse(x, y - 12, stunned ? 30 : 14, stunned ? 12 : 7)
-      if (warning) ink.lineStyle(2, 0xfdb38f).strokeTriangle(x, y - 39, x - 6, y - 29, x + 6, y - 29)
+    } else if (target.id === 'mawspawn' || target.id === 'hollow-leviathan') {
+      if (s.cue.startsWith('Lunge!')) ink.lineStyle(2,0xfdb38f)
+        .strokeTriangle(x,y-target.radius-10,x-6,y-target.radius,x+6,y-target.radius)
+      if (s.cue.startsWith('Mantle exposed')) ink.lineStyle(2,0x9af2df).strokeEllipse(x,y,target.radius*1.75,target.radius*1.4)
     }
   }
-  for (const p of s.school) jelly(ink, p, 8, wave)
-  for (const p of s.adds) jelly(ink, p, 5.5, -wave)
 }
 
 export function mountExpeditionScene(host: HTMLElement, options: Options,
@@ -264,16 +257,25 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
     private marks?: Ink
     private nameplate?: PhaserAPI.GameObjects.Text
     private hook?: PhaserAPI.GameObjects.Image
-    preload() { this.load.image('hollow-hook', './brass-hook.webp') }
+    private shoal?: Shoal
+    preload() {
+      this.load.image('hollow-hook','./brass-hook.webp')
+      const eligible: readonly string[] = allOrders[options.order].targets
+      const sheets = regionalModels.filter(id => eligible.includes(id) ||
+        (id==='brood' && eligible.some(t=>['mawspawn','hollow-leviathan','ossuary-saint'].includes(t))))
+      for (const model of sheets) this.load.spritesheet(sheetKey(model),'./'+sheetKey(model)+'.webp',
+        {frameWidth:swimFrameSize,frameHeight:swimFrameSize})
+    }
     create() {
       paintCavern(this, region, options.kit?.tool)
-      this.marks = this.add.graphics()
-      this.nameplate = this.add.text(0,0,'',{fontFamily:'Georgia, serif',fontSize:'12px',color:'#f2e7c9',backgroundColor:'#211f27',padding:{x:3,y:1}}).setOrigin(.5,1).setVisible(false)
-      this.hook = this.add.image(0, 0, 'hollow-hook').setOrigin(hookEye.x, hookEye.y).setDisplaySize(17, 23)
+      this.shoal = createCreatureSprites(this,1)
+      this.marks = this.add.graphics().setDepth(2)
+      this.nameplate = this.add.text(0,0,'',{fontFamily:'Georgia, serif',fontSize:'12px',color:'#f2e7c9',backgroundColor:'#211f27',padding:{x:3,y:1}}).setOrigin(.5,1).setVisible(false).setDepth(3)
+      this.hook = this.add.image(0, 0, 'hollow-hook').setOrigin(hookEye.x, hookEye.y).setDisplaySize(17, 23).setDepth(4)
       this.cameras.main.setOrigin(0, 0)
     }
     update(_now: number, elapsed: number) {
-      if (disposed || !this.marks || !this.hook) return
+      if (disposed || !this.marks || !this.hook || !this.shoal) return
       if (!blocked && !paused && !document.hidden && !['hauled', 'broken', 'aborted', 'crossed'].includes(state.phase)) accumulator += Math.min(elapsed, 250)
       while (accumulator + 1e-7 >= step && !blocked && !paused && !disposed) {
         applySteer()
@@ -300,6 +302,7 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
       const interpolatedEye = {x:lastState.hook.x+(state.hook.x-lastState.hook.x)*blend,
         y:lastState.hook.y+(state.hook.y-lastState.hook.y)*blend}
       const chainPose = chain.frame(interpolatedEye,blend)
+      paintSwimmers(this.shoal,state,lastState,blend,reduceMotion())
       paintCatch(this.marks, state, reduceMotion(), chainPose)
       const named = state.quarry
       const marked = named && (named.stage === 'hunt' || (named.stage === 'sight' && named.observed)) ?
@@ -314,7 +317,7 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
     scene: HollowScene, backgroundColor: '#171824', banner: false, input: { keyboard: false, mouse: false, touch: false, gamepad: false }, audio: { noAudio: true } })
   return {
     command, worldToScreen: screenPoint, snapshot: () => run.snapshot(),
-    trace: () => ({ version: 1, options: structuredClone(options), commands: run.commands(), events: run.events(), snapshot: run.snapshot(), endTick: state.tick }),
+    trace: () => ({ version: currentExpeditionVersion, options: structuredClone(options), commands: run.commands(), events: run.events(), snapshot: run.snapshot(), endTick: state.tick }),
     setBlocked(next: boolean) {
       if (next === blocked) return
       // A disk checkpoint briefly suspends stepping. Keep tracking the player's

@@ -1,3 +1,4 @@
+import { createSwimmer, swimPose, type Swimmer } from './aquatic-motion.js'
 import { fieldAction, validKit, type FieldLoadout } from './field-kit.js'
 import { baseDiveRig, type DiveTuning } from './dive-params.js'
 import { eelPool, whiteEel, type ChaseLoadout } from './chase-items.js'
@@ -14,7 +15,7 @@ export type DiveCommand =
   | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' | 'dock' | 'lantern-toggle' | 'service' | 'utility' | 'rescue' | 'jaw' | 'utility-two' }
 type Terminal = 'deflected' | 'aborted' | 'escaped' | 'broken' | 'hauled'
 export type DivePhase = 'steering' | 'latched' | 'reeling' | Terminal
-export type DiveTarget = Point & { id: string, species: Species, radius: number }
+export type DiveTarget = Swimmer & { id: string, species: Species, radius: number }
 export type DiveBank = 'town' | typeof vergeMooring.id
 export type DiveEvent = {
   tick: number, type: Terminal | 'grazed' | 'latched' | 'reel-started' | 'reel-stopped' | 'stressed' |
@@ -57,7 +58,8 @@ export interface DiveCheckpoint {
   layoutSeed?: number
   priedShell?: true
 }
-export type DivePhysicsVersion = 1 | 2
+export const currentDiveVersion = 3
+export type DivePhysicsVersion = 1 | 2 | 3
 const traits = {
   wisp: { mass: 1, resistance: 80, armor: 1 },
   gutfin: { mass: 1.5, resistance: 95, armor: 1 },
@@ -145,8 +147,8 @@ function validateCommand(command: DiveCommand, tick: number): DiveCommand {
   throw new RangeError('Invalid dive command or control axis')
 }
 
-export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [], tuning: DiveTuning = {}, physicsVersion: DivePhysicsVersion = 2, checkpoint?: DiveCheckpoint) {
-  if (physicsVersion !== 1 && physicsVersion !== 2) throw new RangeError('Invalid dive physics version')
+export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [], tuning: DiveTuning = {}, physicsVersion: DivePhysicsVersion = currentDiveVersion, checkpoint?: DiveCheckpoint) {
+  if (physicsVersion !== 1 && physicsVersion !== 2 && physicsVersion !== currentDiveVersion) throw new RangeError('Invalid dive physics version')
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Invalid dive seed')
   if (!tuning || typeof tuning !== 'object' || Array.isArray(tuning)) throw new RangeError('Invalid dive tuning')
   for (const [key, value] of Object.entries(tuning)) {
@@ -211,14 +213,36 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   let priedShell = checkpoint?.priedShell === true, hookedPlate: Point | undefined
   let spookedAt: number | undefined
   let chase: { point: Point, started: number, evaded: boolean } | undefined
+  const swimmers = new Map<string,ReturnType<typeof createSwimmer>>()
+  function livingTarget(spawn:DiveTarget):DiveTarget {
+    let swimmer = swimmers.get(spawn.id)
+    if (!swimmer) {
+      swimmer = createSwimmer(spawn.id,seed,spawn,spawn.radius)
+      swimmers.set(spawn.id,swimmer)
+    }
+    if (tick && spawn.id !== contact?.targetId && !(chase && spawn.species==='chain-eater')) {
+      swimmer.advance(tick,route.points.at(-1)!, (a,b,r) => clearSegment(a,b,r,passageOpen,layoutSeed,grateOpen))
+    }
+    return {...spawn,...swimmer.read()}
+  }
   function remainingTargets() {
     const rareActive = Boolean(lantern && (lantern.dimmed || kit?.lamp === 'brine') && lantern.fuel > 0) || contact?.targetId === emberWisp.id || echo?.id === emberWisp.id
-    const all = targetsAt(seed, tick, physicsVersion, rareActive && spookedAt === undefined, layoutSeed, grateOpen)
+    const showEmber = rareActive && spookedAt === undefined
+    const all = physicsVersion === 3 ? (showEmber ? dimSpawns : verge.creatures).filter(t=>!captured.has(t.id)).map(livingTarget) :
+      targetsAt(seed, tick, physicsVersion, showEmber, layoutSeed, grateOpen)
     if (items?.eel === 'returning' && grateOpen) {
       const wave = 1 - 4 * Math.abs(((tick + seed) % 120) / 120 - 0.5)
-      all.push({ ...whiteEel, y: whiteEel.y + wave * 13 })
+      all.push(physicsVersion===3 ? livingTarget(whiteEel) : { ...whiteEel, y: whiteEel.y + wave * 13 })
     } else if (items?.eel === 'unseen' && (sightedTick === undefined || tick - sightedTick < 24)) {
-      all.push({ ...whiteEel, ...eelPool, x: eelPool.x + (sightedTick === undefined ? 0 : (tick - sightedTick) * 1.4) })
+      const eel = {...whiteEel,...eelPool}
+      if (physicsVersion === 3) {
+        const body = livingTarget(eel)
+        if (sightedTick !== undefined) {
+          Object.assign(body,moveHook(body,{x:(tick-sightedTick)*1.4,y:0},body.radius,passageOpen,layoutSeed,grateOpen))
+          body.swim=swimPose(1,0,0,'flee',1)
+        }
+        all.push(body)
+      } else all.push({ ...eel, x: eelPool.x + (sightedTick === undefined ? 0 : (tick - sightedTick) * 1.4) })
     }
     const boss = chase && all.find(t => t.species === 'chain-eater')
     if (boss && chase) Object.assign(boss, chase.point)
@@ -246,7 +270,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   if (!Array.isArray(commands)) throw new RangeError('Expected a dive recording command list')
   for (const cmd of commands) enqueue(cmd)
 
-  let physics = physicsVersion === 2 ? createHookPhysics(origin, speedLimit, storm, layoutSeed) : null
+  let physics = physicsVersion >= 2 ? createHookPhysics(origin, speedLimit, storm, layoutSeed) : null
   function dispose() {
     physics?.dispose()
     disposed = true
@@ -434,6 +458,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     const toward = between(chase.point, aim, Math.min(1, travel / Math.max(1, distance(chase.point, aim))))
     chase.point = moveHook(chase.point, { x: toward.x - chase.point.x, y: toward.y - chase.point.y },
       boss.radius, passageOpen, layoutSeed, grateOpen)
+    if (boss.swim) boss.swim = swimPose(chase.point.x-boss.x,chase.point.y-boss.y,boss.swim.heading,'rush',1)
     Object.assign(boss, chase.point)
     const gap = distance(hook(), chase.point)
     if (gap >= (lantern?.dimmed && lantern.fuel > 0 ? 48 : 60)) {
@@ -671,6 +696,18 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       if (encounters && phase === 'steering') updateEncounter()
       if (lantern) updateEmptyLine(lantern)
     } else pull()
+    if (physicsVersion === 3) {
+      for (const body of targets) {
+        const old = before.find(t=>t.id===body.id)
+        if (!body.swim || !old) continue
+        if (body.id === contact?.targetId || body.id === echo?.id) {
+          body.swim = swimPose(body.x-old.x,body.y-old.y,old.swim?.heading ?? body.swim.heading,'struggle',
+            phase === 'reeling' || threat?.stage === 'active' ? .95 : .55)
+        } else if (body.species==='chain-eater' && chase?.evaded) {
+          body.swim = swimPose(0,0,old.swim?.heading ?? body.swim.heading,'brace',.18)
+        }
+      }
+    }
   }
   function nearRubble() {
     return rescueAvailable && phase === 'steering' && distance(hook(), oddaRubble) <= oddaRubble.radius &&
@@ -681,7 +718,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     const useJaw = jawUse()
     return {
       tick, phase, hook: { ...hook() }, velocity: { ...velocity }, route: route.points.map(p => ({ ...p })),
-      length: route.length, reach: rig.reach, integrity, targets: targets.map(t => ({ ...t })),
+      length: route.length, reach: rig.reach, integrity, targets: targets.map(t => ({ ...t, ...(t.swim && {swim:{...t.swim}}) })),
       contact: contact && { ...contact }, capture: capture && { ...capture }, threat: threat && { ...threat },
       ...(kit && {lamp:kit.lamp}),
       ...(second && {second:{name:second.name,eligible:fieldEligible(),cooldownTicks:Math.max(0,secondReady-tick)}}),

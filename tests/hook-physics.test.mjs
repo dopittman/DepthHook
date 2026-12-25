@@ -74,7 +74,7 @@ test('latching, aborting and discarding steering each free their Rapier world ex
   assert.equal(haul.advance(10000).phase, 'hauled')
   haul.dispose()
   assert.equal(free.mock.callCount(), 2)
-  assert.throws(() => createDiveRun(42, [], {}, 3), RangeError)
+  assert.throws(() => createDiveRun(42, [], {}, 4), RangeError)
   const run = createDiveRun(42, [{ tick: 1, type: 'steer', x: 0, y: 1 }])
   const before = run.advance(tickMs)
   run.dispose()

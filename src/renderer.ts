@@ -7,9 +7,9 @@ export interface ShaftAssets {
 }
 export interface ShaftRenderer { draw(state: Snapshot): void }
 
-async function image(name: string) {
+async function image(name: string, extension='svg') {
   const asset = new Image()
-  asset.src = './' + name + '.svg'
+  asset.src = './' + name + '.' + extension
   await asset.decode()
   return asset
 }
@@ -23,7 +23,7 @@ export async function mountRenderer(name: 'pixi' | 'phaser', host: HTMLElement) 
     document.head.append(script)
   })
   const [shaft, wisp, gutfin, shardback, boss, hook, adapter] = await Promise.all([
-    image('shaft'), image('wisp'), image('gutfin'), image('shardback'), image('chain-eater'), image('hook'),
+    image('shaft'), image('creature-wisp','webp'), image('creature-gutfin','webp'), image('creature-shardback','webp'), image('creature-chain-eater','webp'), image('hook'),
     name === 'pixi' ? import('./pixi.js') : import('./phaser.js'), vendor
   ])
   return adapter.mount(host, { shaft, creatures: { wisp, gutfin, shardback, 'chain-eater': boss }, hook })

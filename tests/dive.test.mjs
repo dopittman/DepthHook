@@ -20,7 +20,7 @@ function assertChain(s) {
 test('versioned recordings reproduce every tick, obstacle bend and event at 30 and 60 fps', () => {
   assert.equal(new Set(diveRecordings.map(f => f.id)).size, diveRecordings.length)
   for (const f of diveRecordings) {
-    assert.equal(f.version, f.id.endsWith('-v2') ? 2 : 1)
+    assert.equal(f.version, Number(f.id.match(/-v(\d+)$/)?.[1] ?? 1))
     const a = createDiveRun(f.seed, f.commands, f.tuning, f.version), b = createDiveRun(f.seed, f.commands, f.tuning, f.version)
     for (let t = 1; t <= f.endTick; t++) {
       const previous = a.snapshot(), next = a.advance(tickMs)
@@ -49,7 +49,7 @@ test('neutral input brakes; a reel press during steering cannot carry through a 
   const still = r.advance(15 * tickMs)
   assert.deepEqual(still.hook, r.advance(1000).hook)
   const f = fixture('verge-grazing-touch')
-  const held = createDiveRun(42, [...f.commands, { tick: f.endTick, type: 'reel-start' }])
+  const held = createDiveRun(42, [...f.commands, { tick: f.endTick, type: 'reel-start' }], {}, f.version)
   assert.equal(held.advance(3000).phase, 'latched')
   assert.deepEqual(held.events(), f.expectedEvents)
   r.dispose()
@@ -77,7 +77,7 @@ test('haul requires zero resistance and zero routed distance, with wear settled 
 
 function approach(id) {
   const f = fixture(id)
-  const r = createDiveRun(f.seed, f.commands, { penetration: 2 })
+  const r = createDiveRun(f.seed, f.commands, { penetration: 2 }, f.version)
   for (let t = 0; t < f.endTick; t++) r.advance(tickMs)
   assert.equal(r.snapshot().phase, 'latched')
   return r
@@ -169,7 +169,7 @@ test('a resumed dive preserves banked wear and removes captures without changing
   const checkpoint = { capturedIds: ['wisp', 'shardback'], integrity: 68.25 }
   const at30 = createDiveRun(f.seed, f.commands, {}, 2, checkpoint)
   const at60 = createDiveRun(f.seed, f.commands, {}, 2, checkpoint)
-  const practice = createDiveRun(f.seed, f.commands)
+  const practice = createDiveRun(f.seed, f.commands, {}, f.version)
   for (let tick = 0; tick < f.endTick; tick++) {
     const state = at30.advance(tickMs)
     at60.advance(tickMs / 2)

@@ -12,7 +12,7 @@ import { createProfileStore } from './profile-store.js'
 import { buildPresets } from './build-gear.js'
 import { inventoryItems } from './token-exchange.js'
 import { clearSegment, emberWisp, guidePath, verge, vergeMooring } from './cavern.js'
-import { baseDiveRig, createDiveRun, type DiveSnapshot, type DiveCheckpoint } from './dive.js'
+import { baseDiveRig, createDiveRun, currentDiveVersion, type DiveSnapshot, type DiveCheckpoint } from './dive.js'
 import type { Point } from './domain.js'
 import { diveRigTuning, divePartEffects, surveyRigTuning } from './dive-rig.js'
 import { caughtSpecimens } from './survey.js'
@@ -364,7 +364,7 @@ async function start() {
     creep.checked = false
     element('creep-label').hidden = !checkpoint?.encounters
     run.dispose()
-    run = createDiveRun(seed, [], tuning, 2, checkpoint)
+    run = createDiveRun(seed, [], tuning, currentDiveVersion, checkpoint)
     state = run.snapshot()
     chain = createDiveChain()
     chainPose = chain.advance(state, motion.checked)
@@ -401,7 +401,7 @@ async function start() {
   restart.onclick = startNext
   fit.onclick = startNext
   function trace() {
-    return { version: 2, region: 'fractured-verge', ticksPerSecond: 30, seed, rig: { ...rig }, tuning: { ...tuning },
+    return { version: currentDiveVersion, region: 'fractured-verge', ticksPerSecond: 30, seed, rig: { ...rig }, tuning: { ...tuning },
       ...(checkpoint && { checkpoint }), commands: run.commands().filter(c => c.tick <= state.tick), events: run.events(), endTick: state.tick,
       snapshot: run.snapshot(), scrollingFrames: { ...scrollFrames } }
   }

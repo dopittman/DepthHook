@@ -1,3 +1,4 @@
+import { createCreatureSprites, swimFrameSize } from './creature-sprites.js'
 import { choosePhaserRenderer } from './phaser-backend.js'
 import type PhaserAPI from 'phaser'
 import { chainPoints, chainColor, spoolSpoke, creatureArt, contactHalo } from './chain.js'
@@ -21,11 +22,11 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
       create() {
         try {
           this.textures.addImage('shaft', assets.shaft)
-          for (const [id, image] of Object.entries(assets.creatures)) this.textures.addImage(id, image)
+          for (const [id, image] of Object.entries(assets.creatures)) this.textures.addSpriteSheet('creature-'+id,image,{frameWidth:swimFrameSize,frameHeight:swimFrameSize})
           this.textures.addImage('hook', assets.hook)
           this.add.image(0, 0, 'shaft').setOrigin(0)
           const marks = this.add.graphics().setDepth(2)
-          const wisps: PhaserAPI.GameObjects.Image[] = []
+          const swimmers = createCreatureSprites(this,1)
           const hook = this.add.image(180, 30, 'hook').setDepth(3)
           const render = () => {
             const { renderer, scene } = this.game
@@ -59,16 +60,14 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
               marks.lineStyle(2, 0xeed6a1).lineBetween(180, 22, spoke.x, spoke.y)
               marks.lineStyle(2, amber)
               hook.setPosition(state.hook.x, state.hook.y)
-              state.targets.forEach((target, index) => {
-                const art = creatureArt(target.id)
-                const wisp = wisps[index] ??= this.add.image(0, 0, art).setDepth(1)
-                if (wisp.texture.key !== art) wisp.setTexture(art)
-                wisp.setPosition(target.x, target.y).setDisplaySize(2 * target.radius, 2 * target.radius).setVisible(true)
+              swimmers.begin()
+              state.targets.forEach(target => {
+                const cue = target.id===state.contact?.targetId ? state.threat?.stage : undefined
+                swimmers.show(target.id,creatureArt(target.id),target,target.radius*2.65,state.tick,motion.matches,0xffffff,cue)
                 if (halo && target.id === state.contact?.targetId) {
                   marks.lineStyle(2, halo.color).strokeCircle(target.x, target.y, halo.scale * target.radius)
                 }
               })
-              for (let i = state.targets.length; i < wisps.length; i++) wisps[i].setVisible(false)
               render()
             }
           })

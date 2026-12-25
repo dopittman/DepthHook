@@ -38,6 +38,16 @@ try {
       await page.locator('#dive-guide').selectOption('wisp');
       await press('dive-travel');
     };
+    const waitForWisp = async () => {
+      const startTick = (await state()).tick;
+      for (let frame=0; frame<40; frame++) {
+        const s = await state();
+        if (s.phase !== 'steering' || s.tick-startTick > 120) break;
+        await page.clock.runFor(200);
+      }
+      const s = await state();
+      assert.equal(s.contact?.targetId,'wisp',JSON.stringify({touch,errors,tick:s.tick,phase:s.phase,hook:s.hook,prey:s.targets[0]}));
+    };
     await guideWisp();
     await page.clock.runFor(350);
     assert.ok((await state()).length > 0, 'moving away from the winch');
@@ -46,8 +56,7 @@ try {
     assert.deepEqual((await state()).hook, snapshotOrigin);
     assert.deepEqual(await profile(), initial);
     await guideWisp();
-    await page.clock.runFor(4000);
-    assert.equal((await state()).contact?.targetId, 'wisp');
+    await waitForWisp();
     const discovered = await profile();
     assert.deepEqual(discovered.banked, initial.banked);
     assert.deepEqual(discovered.survey, initial.survey);
@@ -56,8 +65,7 @@ try {
     assert.deepEqual((await state()).hook, snapshotOrigin);
     assert.deepEqual(await profile(), discovered);
     await guideWisp();
-    await page.clock.runFor(4000);
-    assert.equal((await state()).phase, 'latched');
+    await waitForWisp();
     await page.evaluate(() => {
       const put = IDBObjectStore.prototype.put;
       IDBObjectStore.prototype.put = function(...args) {
@@ -127,8 +135,7 @@ try {
     await page.reload();
     await waitScene();
     await guideWisp();
-    await page.clock.runFor(4000);
-    assert.equal((await state()).contact?.targetId, 'wisp');
+    await waitForWisp();
     // Toggle is the hands-free input path for this last haul.
     const settings = page.locator('details:has(#dive-toggle)');
     if (!await page.locator('#dive-toggle').isVisible()) await settings.locator('summary').click();

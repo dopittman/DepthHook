@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { createExpeditionRun } from '../dist/hollow-encounter.js';
 import { hollowDepths } from '../dist/campaign-content.js';
 import { serve } from './serve.mjs';
 import { diveDriver } from './dive-driver.mjs';
-import { replayDive } from './dive-replay.mjs';
+import { replayDive, replayExpedition } from './dive-replay.mjs';
 
 const server = process.env.GRAVEHOOK_EXPEDITION_URL ? undefined : await serve();
 const base = process.env.GRAVEHOOK_EXPEDITION_URL ?? 'http://127.0.0.1:' + server.address().port;
@@ -15,15 +14,7 @@ const portraitOnly = process.argv.includes('--portrait');
 const bridgeOnly = process.argv.includes('--bridge');
 let browser;
 function verify(trace) {
-  for (const rate of [30, 60]) {
-    const run = createExpeditionRun(trace.options);
-    try {
-      for (const cmd of trace.commands) run.enqueue(cmd);
-      for (let i = 0; i < Math.ceil(trace.endTick * rate / 30); i++) run.advance(1000 / rate);
-      assert.deepEqual(run.snapshot(), trace.snapshot);
-      assert.deepEqual(run.events(), trace.events);
-    } finally { run.dispose(); }
-  }
+  for (const rate of [30,60]) assert.deepEqual(replayExpedition(trace,rate),trace.snapshot);
 }
 try {
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });

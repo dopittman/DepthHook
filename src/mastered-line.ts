@@ -1,12 +1,12 @@
 import { clearSegment, guidePath } from './cavern.js'
-import { createDiveRun, type DiveCommand } from './dive.js'
+import { createDiveRun, currentDiveVersion, type DiveCommand } from './dive.js'
 import { assistDecision } from './haul-assist.js'
 import { linePools, type MooringJob, type PullResult } from './mooring-jobs.js'
 
 export function createMasteredPull(job: MooringJob) {
   if (job.mode !== 'queue' || job.stopped) throw new Error('No active repeat queue')
   const seed = (job.seed + job.pulls.length) >>> 0
-  const run = createDiveRun(seed, [], job.rig, 2, {
+  const run = createDiveRun(seed, [], job.rig, currentDiveVersion, {
     capturedIds: [], integrity: 100, mooring: { open: true, start: 'fork-landing' }, layoutSeed: job.seed,
     encounters: true, ...(job.pried && { priedShell: true }), passageOpen: job.passage,
   })

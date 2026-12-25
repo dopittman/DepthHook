@@ -25,3 +25,11 @@ The town brief started at 18:42 project-local time. The portrait integration cap
 **Shale.** Seamless square game environment material for the solid stone walls of an ancient flooded mine. Flat orthographic face of dark olive charcoal shale blocks with layered natural striations, tiny worn rivets, sparse oxidized copper mineral seams and chipped pale limestone edges. Broad quiet connected shapes, hand painted etched gouache game illustration. Even flat underwater lighting, muted cool greens, low contrast. Tileable on all four sides. Full bleed, no tunnel, openings, objects, subjects, creatures, letters or UI.
 
 **Breach.** Close perspective, a small submerged salvage winch lifting a catch into its specimen case. One damp chain clack, a short water splash, a soft brass latch closing and a brief tail of droplets. Original dry game sound effect with a clear onset and a quiet end. No speech or music.
+
+## Aquatic creature models
+
+The playable actors use original posed meshes authored in [creature-meshes.mjs](../scripts/creature-meshes.mjs). The bodies, membranes, eyes, teeth and plates are shaded and rendered from eight camera-relative headings. The bell pulse, traveling spine bend, fin sweep and jaw opening are driven by each species’ rig. The single Wisp painting above records the earlier slice.
+
+Run `node scripts/model-creatures.mjs` with Node.js and FFmpeg with libwebp to rebuild [the atlases](creatures). Pass one or more model IDs to rebake individual animals. Each lossless 1024 × 1024 WebP contains eight 128 px columns of stroke phases and eight rows starting east and turning clockwise. The Gutfin’s fins and Chain-Eater’s mouth are extended at column 2 and closed at column 6, counting from zero. The game uses those poses for its warning and attack cues. Regional quarry colors and field marks identify the named forms of the underlying species.
+
+After building, `node scripts/preview-creatures.mjs` produces an [eight-second turntable](../packages/media/creature-swims.mp4). The browser check `node scripts/creature-check.mjs` inspects every pose and verifies facing, movement and animation on live actors.

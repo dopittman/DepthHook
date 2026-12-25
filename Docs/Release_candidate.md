@@ -44,3 +44,7 @@ Build `0.1.0-7372e2138970` targets Apple Silicon Macs running macOS 14 or later.
 ### Underwater chain update
 
 Build `0.1.0-8794e2a87467` adds jointed link motion and hook contact to the playable dives. Run `node scripts/chain-check.mjs` after building for the live descent, reversal, floor contact and Wisp haul. [Updated macOS archive](../packages/Gravehook-0.1.0-8794e2a87467-mac-arm64-0254343c37.zip) · [Chain movement clip](../packages/media/submerged-chain.mp4)
+
+### Eight-direction creature update
+
+Build `0.1.0-e2a0216c5ea0` includes the modeled swimming creatures and the prior underwater chain update. It records new Verge traces as v3 and regional traces as v2. [Apple Silicon archive](../packages/Gravehook-0.1.0-e2a0216c5ea0-mac-arm64-0254343c37.zip) · [Eight-direction model preview](../packages/media/creature-swims.mp4)

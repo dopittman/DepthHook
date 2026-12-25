@@ -1,3 +1,4 @@
+import { createSwimmer, strokeStep, swimPose, type Swimmer, type SwimPose } from './aquatic-motion.js'
 import { quarries, validKit, fieldAction, fieldRegion, type RegionalKitLoadout, type QuarryId } from './field-kit.js'
 import { allOrders, expeditionComplete, regionForOrder, type BargainChoice, type ExpeditionBank, type ExpeditionOrder, type ExpeditionTarget, type RegionTarget } from './campaign-content.js'
 import { checkChart, type ChartModifier } from './chart-rules.js'
@@ -35,9 +36,9 @@ export interface ExpeditionSnapshot {
   length: number
   reach: number
   integrity: number
-  targets: RegionTarget[]
-  school: Point[]
-  adds: Point[]
+  targets: (RegionTarget & Swimmer)[]
+  school: Swimmer[]
+  adds: Swimmer[]
   mooringOpen: boolean
   bank: ExpeditionBank
   banked: ExpeditionTarget[]
@@ -62,7 +63,9 @@ function closest(a: Point, b: Point, p: Point) {
   return length2 ? between(a, b, Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2))) : a
 }
 
-export function createExpeditionRun(options: ExpeditionOptions) {
+export const currentExpeditionVersion = 2
+export function createExpeditionRun(options: ExpeditionOptions, version:1|2 = currentExpeditionVersion) {
+  if (version !== 1 && version !== 2) throw new RangeError('Invalid expedition version')
   if (!options || !Number.isSafeInteger(options.seed) || options.seed < 0 || options.seed > 0xffffffff ||
     !Object.hasOwn(allOrders, options.order)) throw new RangeError('Invalid Hollow expedition')
   const kit = options.kit
@@ -108,6 +111,12 @@ export function createExpeditionRun(options: ExpeditionOptions) {
     x: jellyStart.x + side * (lanes.length === 5 ? 6 : 12) + (options.seed % 13) - 6,
     y: jellyStart.y + side * (lanes.length === 5 ? 7 : 14), laneY: jellyStart.y + side * (lanes.length === 5 ? 7 : 14), penned: false,
   })) : []
+  const swimmers = new Map(region.targets.filter(t=>version===2 && !['reliquary','cursed-reliquary','bell-jellies'].includes(t.id)).map(t=>
+    [t.id,createSwimmer(t.id,options.seed,t,t.radius*(hunt?.stage==='hunt' && t.id===quarry?.target ? 1.08 : 1)*
+      (chart.includes('titanic') && ['mawspawn','ossuary-saint','hollow-leviathan'].includes(t.id)?1.2:1))]))
+  const schoolPoses: SwimPose[] = school.map(()=>swimPose(1,0,0,'cruise',.24))
+  let hookedPose:SwimPose|undefined
+  let swimmingBrood:Swimmer[] = []
   const eligible = (id: ExpeditionTarget) => required.includes(id) && !banked.includes(id) &&
     !(id === 'salt-witness' && (bargain === 'free' || bargain === 'trade'))
   function emit(type: EventName, id = contact) {
@@ -151,30 +160,43 @@ export function createExpeditionRun(options: ExpeditionOptions) {
   // tidal lane, so approaching from the far side can drive the school away from its pen.
   function herd() {
     if (!jellyStart || !eligible('bell-jellies') || contact || school.every(j => j.penned)) return
-    for (const jelly of school) {
+    for (const [index,jelly] of school.entries()) {
       if (jelly.penned) continue
       let fence = tip(), gap = distance(jelly, fence)
       for (let i = 1; i < route.points.length; i++) {
         const p = closest(route.points[i - 1], route.points[i], jelly), d = distance(jelly, p)
         if (d < gap && visible(p, jelly, 0)) { fence = p; gap = d }
       }
-      if (gap >= 65 || !visible(fence, jelly, 0)) continue
+      if (gap >= 65 || !visible(fence, jelly, 0)) {
+        if (version===2) {
+          const phase = (tick+options.seed%163)*.034 + index*.63
+          const delta = {x:strokeStep(.20*Math.cos(phase)),y:strokeStep(.13*Math.cos(phase*1.5+index)+.025*(jelly.laneY-jelly.y))}
+          const next = moveWithinWalls(jelly,delta,(a,b)=>visible(a,b,7))
+          schoolPoses[index]=swimPose(next.x-jelly.x,next.y-jelly.y,schoolPoses[index].heading,'cruise',.32)
+          Object.assign(jelly,next)
+        }
+        continue
+      }
       const pressure = (65 - gap) * .14 / Math.max(1, gap)
       const delta = { x: (jelly.x - fence.x) * pressure, y: (jelly.y - fence.y) * pressure + (jelly.laneY - jelly.y) * .12 }
-      Object.assign(jelly, moveWithinWalls(jelly, delta, (a, b) => visible(a, b, 7)))
+      const next=moveWithinWalls(jelly, delta, (a, b) => visible(a, b, 7))
+      if (version===2) schoolPoses[index]=swimPose(next.x-jelly.x,next.y-jelly.y,schoolPoses[index].heading,'flee',.78)
+      Object.assign(jelly,next)
       if (distance(jelly, region.pocket) <= region.pocket.radius) jelly.penned = true
     }
     if (school.every(j => j.penned)) emit('school-penned', 'bell-jellies')
   }
-  function creatures() {
+  function creatures(): (RegionTarget & Swimmer)[] {
     return region.targets.filter(t => eligible(t.id)).map(original => {
       const t = hunt?.stage === 'hunt' && quarry?.target === original.id ? {...original,name:quarry.name,radius:original.radius*1.08} : original
-      if (t.id === contact) return { ...t, ...tip() }
+      if (t.id === contact) return { ...t, ...tip(), ...(hookedPose && {swim:{...hookedPose}}) }
       if (t.id === 'bell-jellies') return {
         ...t,
-        x: school.reduce((sum, j) => sum + j.x, 0) / school.length, y: school.reduce((sum, j) => sum + j.y, 0) / school.length
+        x: school.reduce((sum, j) => sum + j.x, 0) / school.length, y: school.reduce((sum, j) => sum + j.y, 0) / school.length, ...(version===2 && {swim:{...schoolPoses[0]}})
       }
-      return chart.includes('titanic') && ['mawspawn', 'ossuary-saint', 'hollow-leviathan'].includes(t.id) ? { ...t, radius: t.radius * 1.2 } : { ...t }
+      const body=swimmers.get(t.id)?.read()
+      const enlarged=chart.includes('titanic') && ['mawspawn', 'ossuary-saint', 'hollow-leviathan'].includes(t.id)
+      return { ...t, ...body, radius:enlarged ? t.radius*1.2 : t.radius }
     })
   }
   function swim(load = false) {
@@ -205,6 +227,11 @@ export function createExpeditionRun(options: ExpeditionOptions) {
   const cursedFlare = () => contact === 'cursed-reliquary' && (tick - latchTick) % 180 >= 115
   function latch(id: ExpeditionTarget) {
     vented = false
+    hookedPose = undefined
+    if (version===2) {
+      const swim=creatures().find(t=>t.id===id)?.swim
+      if (swim) hookedPose={...swim,gait:'struggle'}
+    }
     contact = id
     phase = 'latched'
     tension = 0
@@ -231,8 +258,9 @@ export function createExpeditionRun(options: ExpeditionOptions) {
     phase = expeditionComplete(options.order, banked, bargain) ? 'hauled' : 'banked'
     physics.dispose()
   }
-  const saint = region.targets.find(t => t.id === 'ossuary-saint')
+  const saintNest = region.targets.find(t => t.id === 'ossuary-saint')
   function armorState() {
+    const saint=saintNest && {...saintNest,...swimmers.get('ossuary-saint')?.read()}
     if (!saint || !eligible('ossuary-saint')) return undefined
     const approaching = phase === 'steering' && distance(tip(), saint) < 110
     if (!approaching && contact !== 'ossuary-saint') return undefined
@@ -398,8 +426,28 @@ export function createExpeditionRun(options: ExpeditionOptions) {
       if (cmd.type === 'reel-start' && phase === 'latched' && (contact !== 'salt-witness' || bargain === 'haul')) phase = 'reeling'
       if (cmd.type === 'reel-stop' && phase === 'reeling') { phase = 'latched'; resetBody() }
     }
+    for (const [id,swimmer] of swimmers) {
+      if (eligible(id) && id!==contact) swimmer.advance(tick,tip(),visible)
+    }
+    const start = tip()
     if (phase === 'steering') swim()
     else if (phase === 'reeling' || phase === 'latched') pull()
+    if (hookedPose && contact) hookedPose=swimPose(tip().x-start.x,tip().y-start.y,hookedPose.heading,'struggle',
+      contact==='salt-witness' && !bargain ? .30 : phase==='reeling' ? .92 : .50)
+    if (version===2) {
+      // Brood pursue different links along the loaded chain; local body waves
+      // keep the school moving even when the parent is held against the brake.
+      const previous=swimmingBrood
+      swimmingBrood=Array.from({length:addCount},(_,i)=>{
+        const t=tick*.073+i*2.1
+        const link=retractRoute(route,20+i*26+strokeStep(4*Math.sin(t))).points.at(-1)!
+        const goal=moveWithinWalls(link,{x:strokeStep(7*Math.sin(t)),y:strokeStep(5*Math.cos(t*.87+i))},(a,b)=>visible(a,b,3))
+        const old=previous[i] ?? link
+        const gap=distance(old,goal), maxStep=4
+        const next=moveWithinWalls(old,{x:(goal.x-old.x)*Math.min(1,maxStep/(gap||1)),y:(goal.y-old.y)*Math.min(1,maxStep/(gap||1))},(a,b)=>visible(a,b,3))
+        return {...next,swim:swimPose(next.x-old.x,next.y-old.y,previous[i]?.swim?.heading ?? 0,'rush',.78)}
+      })
+    }
   }
   function enqueue(cmd: ExpeditionCommand) {
     if (disposed || terminal(phase)) throw new Error('Expedition has ended')
@@ -412,11 +460,11 @@ export function createExpeditionRun(options: ExpeditionOptions) {
     batch.push(safe); byTick.set(cmd.tick, batch); history.push(safe)
   }
   function snapshot(): ExpeditionSnapshot {
-    const adds: Point[] = []
-    for (let i = 0; i < addCount; i++) adds.push(copy(retractRoute(route, 20 + i * 26).points.at(-1)!))
+    const adds: Swimmer[] = swimmingBrood.map(p=>({...p,swim:{...p.swim!}}))
+    for (let i = 0; version===1 && i < addCount; i++) adds.push(copy(retractRoute(route, 20 + i * 26).points.at(-1)!))
     return {
       tick, phase, hook: copy(tip()), route: route.points.map(copy), length: route.length, reach: rig.reach, integrity,
-      targets: creatures(), school: eligible('bell-jellies') && !contact ? school.map(copy) : [], adds,
+      targets: creatures(), school: eligible('bell-jellies') && !contact ? school.map((j,i)=>({...copy(j), ...(version===2 && {swim:{...schoolPoses[i]}})})) : [], adds,
       mooringOpen, bank, banked: [...banked], contact, tension, resistance, cargoIntegrity, cue: cue(),
       ...(passage && {exit:{...passage,open:Boolean(options.exitOpen),nearby:nearExit()}}),
       ...(hunt && quarry && {quarry:{id:hunt.id,name:quarry.name,stage:hunt.stage,observed:fieldNote,target:quarry.target}}),
