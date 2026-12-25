@@ -14,6 +14,7 @@
       <img class="town-winch" src="./town-winch.webp" width="1152" height="768" alt="The town winch hangs over the flooded Verge shaft beside the forge.">
       <div class="survey-heading"><h2 id="survey-title" tabindex="-1">Surface workshop</h2><span id="survey-progress"></span></div>
       <label id="breach-sound-setting" hidden><input id="breach-sound" type="checkbox"> Haul sound</label>
+      <p id="demo-notice" hidden></p>
       <p id="survey-notice" role="status">Opening the local checkpoint…</p>
       <details id="survey-orders" hidden>
         <summary>Objectives</summary>
@@ -53,6 +54,11 @@
         <details class="settings"><summary>Fit individual parts</summary><fieldset id="build-slots"><legend>Fitted equipment</legend></fieldset></details>
       </section>
       <details id="save-files" class="settings" hidden></details>
+      <details class="settings"><summary>Keyboard, sound &amp; thumb controls</summary><div id="input-settings"></div></details>
+      <details class="settings" id="pattern-forge" hidden><summary>Boss patterns</summary><label>Targeted fitting <select id="boss-pattern"></select></label><p id="pattern-preview"></p><button id="make-pattern" type="button">Make fitting</button></details>
+      <section id="field-kit-bench" hidden></section>
+      <details class="settings" id="deep-offerings" hidden></details>
+      <section id="endgame-bench" hidden></section>
       <section id="regional-expedition" hidden></section>
       <section id="town-people"></section>
       <section id="chase-gear" hidden><h3>Eater’s Jaw</h3><p>Break the iron grate at the fork, or bite through a Shardback plate.</p><label><input type="checkbox" id="fit-candle"> Fit the White Eel candle</label><p>The candle saves fuel during a latch and gives the Chain-Eater less warning time on the empty line.</p></section>
@@ -66,8 +72,9 @@
       <div class="survey-bench">
         <details id="survey-storage" class="settings" hidden>
           <summary>Banked gear</summary>
-          <label for="gear-filter">Show gear</label><select id="gear-filter"><option value="all">All gear</option><option value="locked">Locked</option><option value="Unique">✦ Unique</option><option value="Magic">◇ Magic</option><option value="Common">○ Common</option></select>
-          <p id="survey-totals"></p><p id="survey-empty">Haul a specimen to bank your first part.</p>
+          <label>Find gear <input id="survey-search" type="search" placeholder="Name, source or affix"></label>
+          <label for="gear-filter">Show gear</label><select id="gear-filter"><option value="all">Workshop storage</option><option value="overflow">Overflow</option><option value="locked">Locked</option><option value="Unique">✦ Unique</option><option value="Magic">◇ Magic</option><option value="Common">○ Common</option></select>
+          <p id="overflow-note"></p><p id="survey-totals"></p><p id="survey-empty">Haul a specimen to bank your first part.</p>
           <div id="survey-inventory" hidden>
             <label for="survey-item">Inspect part</label><select id="survey-item"></select>
             <p id="survey-description"></p><p id="survey-comparison"></p>
@@ -101,7 +108,7 @@
         <p class="resource-warning" id="dive-warning" role="status" aria-atomic="true"></p>
         <div class="controls"><button id="dive-reel" class="primary" disabled>Hold to reel</button><button id="dive-release" disabled>Let go</button><button id="dive-pause" disabled>Pause</button></div>
         <div id="dive-assist-panel" hidden><button id="dive-assist" aria-pressed="false">Assist haul</button> <span id="dive-assist-status" role="status"></span></div>
-        <div id="dive-power" hidden><button id="dive-utility" aria-keyshortcuts="1"></button><span id="dive-utility-state" role="status"></span></div>
+        <div id="dive-power" hidden><button id="dive-utility" aria-keyshortcuts="1"></button><button id="dive-utility-two" type="button" hidden>Second utility</button><span id="dive-utility-state" role="status"></span></div>
         <button id="dive-skip-ride" hidden>Skip Bell ride</button>
         <p class="notice" id="dive-hint" role="status">Opening the winch…</p>
         <div id="dive-landing" hidden><p id="dive-mooring"></p><button id="dive-dock" hidden>Dock at Fork Landing</button>

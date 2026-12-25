@@ -75,3 +75,53 @@ test('deeper departures follow banked bosses and Witness choices survive reload 
   const veil = finishBoss(ossuary, 'veil-leviathan', 'hollow-leviathan')
   assert.equal(campaignStatus(decodeProfile(structuredClone(veil))).pinnacleCleared,true)
 })
+
+test('banked regional fittings replay their source and retain a valid slot and roll through equip and reload', async () => {
+  const { inventoryItems } = await import('../dist/token-exchange.js')
+  const { equipItem } = await import('../dist/contract.js')
+  const { frontierBases, frontierUniques, frontierAffixes, frontierDrop } = await import('../dist/frontier-gear.js')
+  const targets = [...new Set(frontierBases.map(p=>p.source))]
+  const bases = new Set(), affixes = new Set()
+  for (let seed=0;seed<256;seed++) for (const target of targets) {
+    const item = frontierDrop({id:'example',seed},target)
+    if (item.rarity === 'Unique') {
+      assert.equal(frontierUniques.find(p=>p.id===item.baseId).source,target)
+      continue
+    }
+    bases.add(item.baseId)
+    affixes.add(item.affixes[0].id)
+    assert.equal(frontierBases.find(p=>p.id===item.baseId).source,target)
+    assert.equal(frontierAffixes.find(a=>a.id===item.affixes[0].id).slots[0],item.slot)
+  }
+  assert.equal(bases.size,14)
+  assert.equal(affixes.size,30)
+  const expedition = startExpedition(clearedVerge(),'carry',43)
+  const town = settleExpeditionEvent(expedition,expedition.campaign.active.id,{type:'banked',targetId:'reliquary'})
+  const newPart = inventoryItems(town).find(i=>i.provenance.version===3)
+  const fitted = decodeProfile(equipItem(town,newPart.id))
+  assert.equal(fitted.equipped[newPart.slot],newPart.id)
+  assert.deepEqual(inventoryItems(fitted).find(i=>i.id===newPart.id),newPart)
+  const next = startExpedition(fitted,'carry',44)
+  assert.ok(next.campaign.active.tuning.reelSpeed>0)
+})
+
+test('repeated boss marks purchase one targeted fitting and a trophy can be offered once', async () => {
+  const { makePattern, patternCurrency } = await import('../dist/expedition-profile.js')
+  const { giveOffering, deepBalance } = await import('../dist/deep-offerings.js')
+  const { inventoryItems } = await import('../dist/token-exchange.js')
+  let p=clearedVerge()
+  for(let i=0;i<12;i++){
+    const r=startExpedition(p,'mawspawn',i)
+    p=settleExpeditionEvent(r,r.campaign.active.id,{type:'banked',targetId:'mawspawn'})
+    if(i===10) assert.throws(()=>makePattern(p,'brood-fang'))
+  }
+  const made=decodeProfile(makePattern(p,'brood-fang'))
+  assert.equal(patternCurrency(made,'mawspawn'),0)
+  assert.equal(makePattern(made,'brood-fang'),made)
+  assert.ok(inventoryItems(made).some(i=>i.id==='pattern/brood-fang'))
+  assert.throws(()=>makePattern(made,'mantle-drum'))
+  const offered=decodeProfile(giveOffering(made,'hollow-1','mawspawn'))
+  assert.equal(deepBalance(offered)['Mantle essence'],1)
+  assert.equal(giveOffering(offered,'hollow-1','mawspawn'),offered)
+  assert.throws(()=>giveOffering(offered,'hollow-1','ossuary-saint'))
+})

@@ -1,3 +1,4 @@
+import { suspendMooringJob } from './mooring-jobs.js'
 import { whiteEel, canBankWhiteEel, hasCandle } from './chase-items.js'
 import { distributeBulk } from './town.js'
 import { inventoryItems, rawInventoryItems } from './token-exchange.js'
@@ -138,7 +139,7 @@ export function beginSurvey(profile: Profile, seed: number, rig = profile.worksh
   seed = nextSurveySeed(profile, seed)
   const id = 'survey-' + (surveyHistory.length + 1)
   return {
-    ...profile, surveyHistory,
+    ...suspendMooringJob(profile), surveyHistory,
     survey: {
       id, seed, origin: originFor(profile, start), integrity: 100, lantern: fullLantern(), rulesVersion: 2, order, targets: [...vergeOrders[order].targets], captures: [],
       ...(profile.buildLoadout && { loadout: { ...profile.buildLoadout } }),

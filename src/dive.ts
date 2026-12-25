@@ -1,3 +1,4 @@
+import { fieldAction, validKit, type FieldLoadout } from './field-kit.js'
 import { baseDiveRig, type DiveTuning } from './dive-params.js'
 import { eelPool, whiteEel, type ChaseLoadout } from './chase-items.js'
 import { oddaRubble } from './town.js'
@@ -10,7 +11,7 @@ import { burnLantern, isLanternState, lightRadius, type LanternState } from './l
 export type DiveCommand =
   | { tick: number, type: 'steer', x: number, y: number }
   | { tick: number, type: 'swing', x: number }
-  | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' | 'dock' | 'lantern-toggle' | 'service' | 'utility' | 'rescue' | 'jaw' }
+  | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' | 'dock' | 'lantern-toggle' | 'service' | 'utility' | 'rescue' | 'jaw' | 'utility-two' }
 type Terminal = 'deflected' | 'aborted' | 'escaped' | 'broken' | 'hauled'
 export type DivePhase = 'steering' | 'latched' | 'reeling' | Terminal
 export type DiveTarget = Point & { id: string, species: Species, radius: number }
@@ -20,7 +21,7 @@ export type DiveEvent = {
     'mooring-reached' | 'mooring-docked' | 'mooring-serviced' | 'line-threatened' | 'line-bitten' |
     'passage-opened' | 'current-ridden' | 'chain-stabilized' | 'surge-interrupted' | 'echo-latched' | 'echo-hauled' |
     'armor-restored' | 'last-light' | 'plate-hooked' | 'plate-pried' | 'wisp-startled' |
-    'chase-started' | 'chase-evaded' | 'rescue-started' | 'odda-rescued' | 'eel-sighted' | 'grate-opened' | 'jaw-broke-armor', targetId?: string
+    'chase-started' | 'chase-evaded' | 'rescue-started' | 'odda-rescued' | 'eel-sighted' | 'grate-opened' | 'jaw-broke-armor' | 'field-utility', targetId?: string
 }
 export type DiveSnapshot = {
   tick: number, phase: DivePhase, hook: Point, velocity: Point, targets: DiveTarget[],
@@ -31,6 +32,8 @@ export type DiveSnapshot = {
   encounter?: { kind: 'Wrestle' | 'Pry' | 'Stalk' | 'Chase', targetId: string, cue: string },
   layoutSeed?: number,
   priedShell?: true,
+  second?: { name:string, eligible:boolean, cooldownTicks:number }
+  lamp?: FieldLoadout['lamp']
   chaseItems?: ChaseLoadout & { eelSighted: boolean, jawUse?: 'grate' | 'armor' },
   rescue?: { nearby: boolean, carrying: boolean, arrived: boolean },
   passage?: { open: boolean },
@@ -42,6 +45,7 @@ export type DiveSnapshot = {
 export { baseDiveRig, type DiveTuning } from './dive-params.js'
 
 export interface DiveCheckpoint {
+  kit?: FieldLoadout
   capturedIds: readonly string[]
   integrity: number
   mooring?: { open: boolean, start: DiveBank }
@@ -135,7 +139,7 @@ function validateCommand(command: DiveCommand, tick: number): DiveCommand {
     case 'swing':
       if (axis(command.x)) return { type: command.type, tick: command.tick, x: command.x }
       break
-    case 'reel-start': case 'reel-stop': case 'abort': case 'dock': case 'lantern-toggle': case 'service': case 'utility': case 'rescue': case 'jaw':
+    case 'reel-start': case 'reel-stop': case 'abort': case 'dock': case 'lantern-toggle': case 'service': case 'utility': case 'rescue': case 'jaw': case 'utility-two':
       return { type: command.type, tick: command.tick }
   }
   throw new RangeError('Invalid dive command or control axis')
@@ -166,6 +170,10 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
         !(checkpoint.lantern ? dimSpawns : verge.creatures).some(target => target.id === id)))) {
     throw new RangeError('Invalid dive checkpoint')
   }
+  const kit = checkpoint?.kit
+  if (kit !== undefined && !validKit(kit)) throw new RangeError('Invalid field kit')
+  const second = kit && fieldAction(kit)
+  let secondReady = 0, vented = false
   let carrying = false, arrived = false
   const rescueAvailable = checkpoint?.oddaRescued === false
   const items = checkpoint?.chaseItems && { ...checkpoint.chaseItems }
@@ -204,7 +212,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   let spookedAt: number | undefined
   let chase: { point: Point, started: number, evaded: boolean } | undefined
   function remainingTargets() {
-    const rareActive = Boolean(lantern && lantern.dimmed && lantern.fuel > 0) || contact?.targetId === emberWisp.id || echo?.id === emberWisp.id
+    const rareActive = Boolean(lantern && (lantern.dimmed || kit?.lamp === 'brine') && lantern.fuel > 0) || contact?.targetId === emberWisp.id || echo?.id === emberWisp.id
     const all = targetsAt(seed, tick, physicsVersion, rareActive && spookedAt === undefined, layoutSeed, grateOpen)
     if (items?.eel === 'returning' && grateOpen) {
       const wave = 1 - 4 * Math.abs(((tick + seed) % 120) / 120 - 0.5)
@@ -529,6 +537,18 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     if (storm) return Boolean(threat || exposure > 0)
     return spectral && Boolean(echoCandidate())
   }
+  function fieldEligible() {
+    return Boolean(second && capture && tick >= secondReady && !(kit?.tool === 'lung' && vented) &&
+      (capture.tension > 0 || (second.damage > 0 && capture.resistance > 0)))
+  }
+  function useFieldTool() {
+    if (!second || !capture || !fieldEligible()) return
+    capture.tension = Math.max(0,capture.tension - second.relief)
+    capture.resistance = Math.max(0,capture.resistance - second.damage)
+    secondReady = tick + second.cooldown
+    if (kit?.tool === 'lung') vented = true
+    emit('field-utility',contact?.targetId)
+  }
   function useUtility() {
     if (!utilityEligible()) return
     if (titan && capture) {
@@ -632,6 +652,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       if (cmd.type === 'service') service()
       if (cmd.type === 'rescue' && nearRubble() && !carrying && !arrived) { carrying = true; emit('rescue-started') }
       if (cmd.type === 'utility') useUtility()
+      if (cmd.type === 'utility-two') useFieldTool()
       if (cmd.type === 'steer' && phase === 'steering') steer = { x: cmd.x, y: cmd.y }
       if (cmd.type === 'reel-start' && phase === 'latched') { phase = 'reeling'; emit('reel-started') }
       if (cmd.type === 'reel-stop' && phase === 'reeling') { phase = 'latched'; swingInput = 0; emit('reel-stopped') }
@@ -662,6 +683,8 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       tick, phase, hook: { ...hook() }, velocity: { ...velocity }, route: route.points.map(p => ({ ...p })),
       length: route.length, reach: rig.reach, integrity, targets: targets.map(t => ({ ...t })),
       contact: contact && { ...contact }, capture: capture && { ...capture }, threat: threat && { ...threat },
+      ...(kit && {lamp:kit.lamp}),
+      ...(second && {second:{name:second.name,eligible:fieldEligible(),cooldownTicks:Math.max(0,secondReady-tick)}}),
       ...(layoutSeed !== undefined && { layoutSeed }),
       ...(items && { chaseItems: { ...items, grateOpen, eelSighted: sightedTick !== undefined, ...(useJaw && { jawUse: useJaw }) } }),
       ...(rescueAvailable && { rescue: { nearby: nearRubble(), carrying, arrived } }),
@@ -674,7 +697,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
         eligible: utilityEligible(), ...(echo && { echoTargetId: echo.id }),
       } } : {}),
       ...(mooring && { mooring: { open: mooringOpen, nearby: nearLanding(hook(), layoutSeed, grateOpen), bank } }),
-      ...(lantern && { lantern: { ...lantern, radius: lightRadius(lantern), biteWarning: !terminal && exposure > 0, reachLimited } }),
+      ...(lantern && { lantern: { ...lantern, radius: lightRadius(lantern) + (kit?.lens && lantern.fuel > 0 ? 30 : 0), biteWarning: !terminal && exposure > 0, reachLimited } }),
     }
   }
   function advance(ms: number) {

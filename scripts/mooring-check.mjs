@@ -78,10 +78,16 @@ try {
     await press('survey-action');
     await view('preview');
     await start.selectOption('fork-landing');
+    if (!touch) await page.evaluate(() => {
+      const overlay = document.querySelector('#survey-ride')
+      new MutationObserver(() => {
+        if (!overlay.hidden) window.bellDepartureTick = window.gravehookDive.snapshot().tick
+      }).observe(overlay, { attributes:true, attributeFilter:['hidden'] })
+    })
     await press('survey-action');
     if (!touch) {
-      await page.locator('#survey-ride').waitFor();
-      assert.equal((await state()).tick, 0, 'the ride spends no steering or encounter ticks');
+      await page.waitForFunction(() => window.bellDepartureTick !== undefined)
+      assert.equal(await page.evaluate(() => window.bellDepartureTick), 0, 'the ride spends no steering or encounter ticks');
     }
     await page.clock.runFor(2800);
     await waitLive();

@@ -1,3 +1,11 @@
+import { mooringEarnings } from './mooring-jobs.js'
+import { chartStatus } from './abyssal-chart.js'
+import { deepBalance, mountOfferings } from './deep-offerings.js'
+import { frontierUniques, patternSources, patternPrice } from './frontier-gear.js'
+import { campaignStatus, makePattern, patternCurrency } from './expedition-profile.js'
+import { mountInputSettings } from './input-settings.js'
+import { mountFieldKitBench } from './field-kit-bench.js'
+import { mountEndgameBench } from './endgame-bench.js'
 import { startExpedition } from './expedition-profile.js'
 import { mountSaveFiles } from './save-files.js'
 import { mountExpeditionPanel } from './expedition-panel.js'
@@ -11,7 +19,7 @@ import { buildSlots } from './build-gear.js'
 import { isItemLocked } from './crafting.js'
 import { mountCraftingBench } from './crafting-bench.js'
 import { mountPassiveBench } from './passive-bench.js'
-import { applyPassives } from './passives.js'
+import { applyPassives, haulerXP } from './passives.js'
 import { inventoryItems, redeemUnique, tokenBalance, uniquePrice } from './token-exchange.js'
 import { surveyUniques } from './build-gear.js'
 import { vergeOrders, orderUnlocked, satisfiesObjective, type Order } from './verge-orders.js'
@@ -23,7 +31,7 @@ import { caughtSpecimens, nextSurveySeed } from './survey.js'
 import { surveyRigTuning } from './dive-rig.js'
 import type { DiveBank, DiveSnapshot } from './dive.js'
 import { hunts, practiceParts, starterRig, type PracticeRig } from './practice.js'
-import { createProfileStore, StaleProfileError } from './profile-store.js'
+import { createProfileStore, playingDemo, StaleProfileError } from './profile-store.js'
 import { describeItem, type Reward } from './rewards.js'
 
 type View = 'workshop' | 'preview' | 'dive' | 'breach' | 'inspector' | 'failure'
@@ -45,14 +53,17 @@ export function checkpointBank(origin: { x: number, y: number }): DiveBank {
 
 function rarityGlyph(rarity: Reward['item']['rarity']) { return { Common: '○', Magic: '◇', Unique: '✦' }[rarity] }
 
-function totals(rewards: readonly Reward[], tokens: number) {
-  let xp = 0
+function totals(profile: Profile) {
+  const tokens = tokenBalance(profile)
+  const chart = chartStatus(profile)
   const materials = new Map<string, number>()
-  for (const reward of rewards) {
-    xp += reward.xp
+  for (const reward of profile.rewards) {
     materials.set(reward.material, (materials.get(reward.material) ?? 0) + reward.materialCount)
   }
-  return [xp + ' XP', ...Array.from(materials, ([name, count]) => count + ' × ' + name),
+  for (const source of [mooringEarnings(profile).materials,campaignStatus(profile).materials,chart.materials,deepBalance(profile)]) {
+    for (const [name,n] of Object.entries(source)) if(n) materials.set(name,(materials.get(name)??0)+n)
+  }
+  return [haulerXP(profile) + ' XP', ...(chart.charts ? [chart.charts+' Charts'] : []), ...Array.from(materials, ([name, count]) => count + ' × ' + name),
     tokens + ' boss token' + (tokens === 1 ? '' : 's')].join(' · ')
 }
 
@@ -94,6 +105,21 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     if (next !== profile) void save(next, () => { notice.textContent = 'Workshop changes saved.' })
   }
   const refreshSaveFiles = mountSaveFiles(get('save-files'), store, () => { void load() })
+  const patterns = get<HTMLSelectElement>('boss-pattern')
+  patterns.replaceChildren(...frontierUniques.map(p => new Option(p.name+' · '+p.source,p.id)))
+  const make = button('make-pattern')
+  patterns.onchange = () => refresh()
+  make.onclick = () => workshopChange(p => makePattern(p,patterns.value))
+  const refreshInput = mountInputSettings(get('input-settings'), changes => {
+    if (profile && !busy && !retry) void save({ ...profile, settings: { ...profile.settings, ...changes } }, refresh)
+  })
+  const refreshOfferings = mountOfferings(get('deep-offerings'), workshopChange)
+  const refreshKit = mountFieldKitBench(get('field-kit-bench'), workshopChange)
+  const refreshEndgame = mountEndgameBench(get('endgame-bench'), update => {
+    if (!profile || busy || retry) return
+    const next = update(profile)
+    if (next !== profile) void save(next, refresh)
+  })
   const refreshExpedition = mountExpeditionPanel(get('regional-expedition'), update => {
     if (!profile || busy || retry) return
     const next = update(profile)
@@ -120,11 +146,16 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
 
   function refreshInventory() {
     if (!profile) return
-    const rewards = profile.rewards
-    get('survey-totals').textContent = totals(rewards, tokenBalance(profile))
+    get('survey-totals').textContent = totals(profile)
     const allItems = inventoryItems(profile)
-    const items = allItems.filter(item => filter.value === 'all' || item.slot === filter.value ||
-      item.rarity === filter.value || (filter.value === 'locked' && isItemLocked(profile!, item.id)))
+    const protectedIds = new Set(allItems.filter(i => profile!.equipped[i.slot] === i.id || isItemLocked(profile!,i.id)).map(i=>i.id))
+    const loose = allItems.filter(i=>!protectedIds.has(i.id))
+    const overflow = new Set(loose.slice(Math.max(0,40-protectedIds.size)).map(i=>i.id))
+    get('overflow-note').textContent = overflow.size ? overflow.size + ' spare fittings held in overflow. Select Overflow to inspect them.' : ''
+    const search = get<HTMLInputElement>('survey-search').value.trim().toLowerCase()
+    const items = allItems.filter(item => ((filter.value === 'all' && !overflow.has(item.id)) || (filter.value === 'overflow' && overflow.has(item.id)) || item.slot === filter.value ||
+      item.rarity === filter.value || (filter.value === 'locked' && isItemLocked(profile!, item.id))) &&
+      (!search || [item.name, item.provenance.targetId, ...item.affixes.map(a=>a.id)].join(' ').toLowerCase().includes(search)))
     get('survey-empty').textContent = allItems.length ? 'No matching parts.' : 'Haul a specimen to bank your first part.'
     get('survey-empty').hidden = items.length > 0
     get('survey-inventory').hidden = items.length === 0
@@ -154,7 +185,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
       fittedPartName(profile, item.slot) ?? (item.slot === 'core' || item.slot === 'relic' ? 'Standard' :
         practiceParts[item.slot].find(part => part.id === rig[item.slot as keyof PracticeRig])!.label)
     get('survey-description').draggable = !survey?.equipmentLocked
-    get('survey-description').textContent = rarityGlyph(item.rarity) + ' ' + item.rarity + ' ' + item.slot + ' · ' + describeItem(item)
+    get('survey-description').textContent = rarityGlyph(item.rarity) + ' ' + item.rarity + ' ' + item.slot + ' · ' + describeItem(item) + ' · Source: ' + item.provenance.targetId
     get('survey-comparison').textContent = ['Fitted ' + item.slot + ' · ' + current,
       (wearing ? 'If removed · ' : 'If equipped · ') + (changes.join(' · ') || 'Same rig stats')].join('. ')
     equip.textContent = (wearing ? 'Unequip ' : 'Equip ') + item.name
@@ -179,6 +210,20 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     panel.classList.toggle('region-retry', Boolean(retry))
     refreshSaveFiles(view, blocked, Boolean(retry && !profile))
     refreshExpedition(profile, blocked, view)
+    refreshEndgame(profile, blocked, view)
+    const patternHost = get('pattern-forge')
+    patternHost.hidden = !profile?.campaign?.history.length || view !== 'workshop' || Boolean(profile?.campaign?.active)
+    if (!patternHost.hidden && profile) {
+      const part=frontierUniques.find(p=>p.id===patterns.value)!
+      const balance=patternCurrency(profile,part.source as typeof patternSources[number])
+      const owned=profile.campaign?.patterns?.some(r=>r.baseId===part.id) || inventoryItems(profile).some(i=>i.baseId===part.id)
+      get('pattern-preview').textContent=part.description+' '+balance+' of '+patternPrice+' '+part.source+' marks.'
+      make.disabled=blocked || Boolean(active) || Boolean(owned) || balance<patternPrice
+      make.textContent=owned?'Pattern owned':'Make '+part.name
+    }
+    refreshKit(profile, blocked, view)
+    refreshOfferings(profile, blocked, view)
+    refreshInput(profile, blocked)
     refreshTown(profile, blocked, view)
     refreshGuide(profile, blocked, view)
     panel.dataset.view = view
@@ -195,9 +240,10 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     }
     preview.hidden = view !== 'preview'
     if (!preview.hidden) {
-      if (active) order.value = survey.order ?? 'survey'
+      if (playingDemo) order.value = 'quick'
+      else if (active) order.value = survey.order ?? 'survey'
       for (const option of order.options) option.disabled = !profile || !orderUnlocked(profile, option.value as Order)
-      order.disabled = active || blocked
+      order.disabled = playingDemo || active || blocked
       if (profile && previewSeed === undefined) previewSeed = nextSurveySeed(profile, seedForNewSurvey())
       drawContractChart(get<HTMLCanvasElement>('contract-chart'), active ? (survey.rulesVersion && survey.seed) : previewSeed, Boolean(profile?.openMoorings?.length), departure.value === vergeMooring.id)
       const selected = order.value as Order
@@ -275,6 +321,18 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     skip.disabled = workshop.disabled = retreat.disabled = blocked
     get('dive-station').hidden = view !== 'dive'
     get('dive-station').inert = Boolean(retry)
+    if (playingDemo) {
+      const done = profile?.survey?.status === 'completed'
+      const note = get('demo-notice')
+      note.hidden = view === 'dive'
+      note.textContent = done ? 'Demo complete. Inspect and equip your haul. Export it from Save files in the workshop to continue in the full game.' :
+        'Verge demo · Guide the hook to a Wisp and bank one quick haul. Demo progress has its own save.'
+      if (done && view === 'workshop') action.hidden = true
+      if (done && view === 'inspector') action.textContent = 'Return to workshop'
+      if (done && view === 'breach') skip.hidden = true
+      get('regional-expedition').hidden = true
+      get('endgame-bench').hidden = true
+    }
     station.setCheckpointBlocked(blocked)
     const resultView = view === 'breach' || view === 'inspector' || view === 'failure' || view === 'workshop' && showBreakTrace
     const traceHost = resultView ? panel.querySelector('.survey-actions')! : traceParent
@@ -370,6 +428,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   action.onclick = () => {
     if (retry) { void retry(); return }
     if (busy || !profile) return
+    if (playingDemo && profile.survey?.status === 'completed' && (view === 'workshop' || view === 'inspector')) { enter('workshop'); return }
     if (view === 'workshop') { enter('preview'); return }
     if (view === 'breach') { enter('inspector'); return }
     if (view === 'preview' && profile.survey?.status !== 'active') {
@@ -411,6 +470,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     if (!profile || busy || retry) return
     void save({ ...profile, settings: { ...profile.settings, toggle: toggle.checked } }, refresh)
   })
+  get('survey-search').oninput = refreshInventory
   filter.onchange = refreshInventory
   get('survey-description').ondragstart = event => event.dataTransfer?.setData('application/x-gravehook-item', selection)
   itemSelect.onchange = () => { selection = itemSelect.value; refreshInventory() }

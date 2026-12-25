@@ -39,5 +39,7 @@ try {
   await page.reload();
   await page.locator('#survey-action:enabled').waitFor();
   assert.equal((await saved()).revision,2);
+  const original=await page.evaluate(async()=>await (await import('./profile-store.js')).createProfileStore().beforeImport())
+  assert.ok(original.schemaVersion === 3)
   console.log('Portrait JSON export, unsupported file, cancellation, concurrent save guard and confirmed import passed.');
 } finally { await browser.close(); await new Promise(r=>server.close(r)); }

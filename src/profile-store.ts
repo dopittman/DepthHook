@@ -1,6 +1,7 @@
 import { decodeProfile, freshProfile, validateProfile, type Profile } from './contract.js';
 
-const databaseName = 'gravehook-profile';
+export const playingDemo = typeof location !== 'undefined' && location.pathname.endsWith('/demo.html')
+const databaseName = playingDemo ? 'gravehook-demo' : 'gravehook-profile';
 const slot = 'checkpoint';
 
 export class StaleProfileError extends Error {
@@ -101,6 +102,18 @@ export function createProfileStore() {
         // Keep both original copies exportable even if this build cannot decode them.
         return profile ?? { format: 'gravehook-recovery-copies', ...record }
       })
+    },
+    async beforeImport(): Promise<unknown> {
+      const db=await openDatabase()
+      try {
+        const original=await new Promise<Stored|undefined>((resolve,reject)=>{
+          const request=db.transaction(slot,'readonly').objectStore(slot).get('before-import')
+          request.onsuccess=()=>resolve(request.result)
+          request.onerror=()=>reject(request.error)
+        })
+        if (!original) throw new Error('No previous import on this device.')
+        return readable(original.primary) ?? readable(original.backup) ?? {format:'gravehook-recovery-copies',...original}
+      } finally { db.close() }
     },
     currentRevision(): Promise<number | undefined> {
       return update(record => record && typeof record.revision === 'number' ? record.revision : undefined)

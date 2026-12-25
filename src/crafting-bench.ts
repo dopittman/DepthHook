@@ -1,5 +1,5 @@
 import type { Profile } from './contract.js'
-import { craftingScrap, isItemLocked, rerollAffix, rerollCost, rollRange, salvageItems, salvageYield, setItemLock } from './crafting.js'
+import { affixSealed, honeAffix, setAffixSeal, craftingScrap, isItemLocked, rerollAffix, rerollCost, rollRange, salvageItems, salvageYield, setItemLock } from './crafting.js'
 import { inventoryItems } from './token-exchange.js'
 
 type Update = (p: Profile) => Profile
@@ -11,6 +11,8 @@ export function mountCraftingBench(host: HTMLElement, commit: (update: Update) =
       <label>Inspect item <select data-item></select></label><button type="button" data-lock></button>
       <label>Rolled affix <select data-affix></select></label>
       <p data-range></p><button type="button" data-reroll>Reroll affix</button>
+      <button type="button" data-hone>Hone roll +1 · 3 Scrap</button><button type="button" data-seal></button>
+      <button type="button" data-common>Select spare Common gear</button>
       <fieldset><legend>Salvage gear</legend><div data-items></div></fieldset>
       <button type="button" data-salvage>Salvage selected</button>
       <div data-review hidden><p data-prompt role="status"></p><button type="button" data-confirm>Confirm</button>
@@ -54,6 +56,12 @@ export function mountCraftingBench(host: HTMLElement, commit: (update: Update) =
     affix.disabled = blocked || !range
     reroll.disabled = blocked || !range || equipped || locked || funds < rerollCost
     const roll = target.affixes.find(roll => roll.id === affix.value)
+    const sealed = affixSealed(profile, target.id, affix.value)
+    const seal = get<HTMLButtonElement>('seal'), hone = get<HTMLButtonElement>('hone')
+    seal.textContent = sealed ? 'Unseal affix' : 'Seal affix · 1 Scrap'
+    seal.disabled = blocked || locked || equipped || !range || (!sealed && funds < 1)
+    hone.disabled = blocked || locked || equipped || sealed || !range || !roll || roll.value >= range.max || funds < 3
+    reroll.disabled ||= sealed
     const options = range ? 'Current roll ' + roll!.value + ' · possible rolls ' + range.min + '–' + range.max +
       ' · ' + rerollCost + ' Scrap.' : target.rarity === 'Unique' ? 'This unique has a fixed effect.' : 'This item has no rolled affixes.'
     get('range').textContent = [options, equipped ? 'Unequip to craft.' : locked ? 'Unlock to craft.' : ''].filter(Boolean).join(' ')
@@ -74,6 +82,26 @@ export function mountCraftingBench(host: HTMLElement, commit: (update: Update) =
     const id = affix.value, range = rollRange(target, id)
     if (range) preview('Spend ' + rerollCost + ' Scrap to reroll ' + id + ' on ' + target.name +
       '? Possible rolls ' + range.min + '–' + range.max + '.', current => rerollAffix(current, target.id, id))
+  }
+  get('seal').onclick = () => {
+    const target = currentItem(), id = affix.value
+    if (!target || !profile) return
+    const sealing = !affixSealed(profile, target.id, id)
+    preview(sealing ? 'Spend 1 Scrap to protect this roll?' : 'Remove the seal from this roll?',
+      current => setAffixSeal(current,target.id,id,sealing))
+  }
+  get('hone').onclick = () => {
+    const target = currentItem(), id = affix.value
+    if (target) preview('Permanently improve ' + id + ' by 1 for 3 Scrap?', current => honeAffix(current,target.id,id))
+  }
+  get('common').onclick = () => {
+    if (!profile || blocked) return
+    selected = new Set(inventoryItems(profile).filter(target => target.rarity === 'Common' &&
+      profile!.equipped[target.slot] !== target.id && !isItemLocked(profile!,target.id)).map(target => target.id))
+    const checks = Array.from(get('items').querySelectorAll('input'))
+    for (const check of checks) check.checked = selected.has(check.value)
+    clearReview()
+    salvage.disabled = !selected.size
   }
   salvage.onclick = () => {
     if (!profile) return
@@ -119,6 +147,7 @@ export function mountCraftingBench(host: HTMLElement, commit: (update: Update) =
       const label = document.createElement('label'), check = document.createElement('input')
       const reason = isItemLocked(next, target.id) ? 'locked' : next.equipped[target.slot] === target.id ? 'equipped' : ''
       check.type = 'checkbox'
+      check.value = target.id
       check.checked = selected.has(target.id)
       check.disabled = blocked || Boolean(reason)
       label.append(check, (index + 1) + ' · ' + target.name + ' · ' + (reason || salvageYield(target) + ' Scrap'))

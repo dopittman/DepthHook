@@ -1,13 +1,14 @@
 import { forgeOpen, townScrap } from './town.js'
-import { surveyAffixes } from './build-gear.js'
+import { gearAffixes } from './build-gear.js'
 import type { Profile } from './contract.js'
 import { count, record, requireField } from './profile-definitions.js'
-import { affixes as legacyAffixes, isSurveyItem, type Reward } from './rewards.js'
+import { affixes as legacyAffixes, isSurveyItem, type GearItem } from './rewards.js'
 import { rawInventoryItems } from './token-exchange.js'
 
-type Item = Reward['item']
+type Item = GearItem
 type CraftOperation = { afterHauls: number } & (
-  { type: 'salvage', itemIds: string[] } | { type: 'reroll', itemId: string, affixId: string, value: number }
+  { type: 'salvage', itemIds: string[] } | { type: 'reroll' | 'hone', itemId: string, affixId: string, value: number } |
+  { type: 'seal' | 'unseal', itemId: string, affixId: string }
 )
 export interface CraftLedger {
   locked: string[]
@@ -21,19 +22,25 @@ export const isItemLocked = (profile: Profile, id: string) => profile.crafting?.
 export function rollRange(item: Item, affixId: string) {
   const roll = item.affixes.find(row => row.id === affixId)
   if (!roll) return undefined
-  if (isSurveyItem(item)) return surveyAffixes.find(def => def.id === roll.id && def.stat === roll.stat && def.slots.includes(item.slot))
+  if (isSurveyItem(item)) return gearAffixes.find(def => def.id === roll.id && def.stat === roll.stat && def.slots.includes(item.slot))
   const def = legacyAffixes[roll.id as keyof typeof legacyAffixes]
   if (def?.slot === item.slot && def.stat === roll.stat) return def
 }
 
 function project(profile: Profile, rawItems: readonly Item[]) {
   const items = new Map(rawItems.map(item => [item.id, item]))
+  const seals = new Map<string, Set<string>>()
   let scrap = 0
-  if (profile.crafting === undefined) return { items, scrap: scrap + townScrap(profile) }
+  if (profile.crafting === undefined) return { items, seals, scrap: scrap + townScrap(profile) }
   const ledger = profile.crafting
   requireField(record(ledger) && Array.isArray(ledger.locked) && Array.isArray(ledger.operations), 'Invalid crafting ledger')
   const acquired = new Map(profile.rewards.map((reward, index) => [reward.item.id, index + 1]))
   for (const exchange of profile.exchanges ?? []) acquired.set('token-exchange/' + exchange.baseId, exchange.afterHauls)
+  const ledgerRuns = profile.campaign ? [...profile.campaign.history, ...(profile.campaign.active ? [profile.campaign.active] : [])] : []
+  for (const run of ledgerRuns) if (run.fittingAfterHauls !== undefined) {
+    for (const target of run.banked) acquired.set(run.id + '/' + target + '/fitting', run.fittingAfterHauls)
+  }
+  for (const r of profile.campaign?.patterns ?? []) acquired.set('pattern/'+r.baseId,r.afterHauls)
   let previousHauls = 0
   for (const [index, op] of ledger.operations.entries()) {
     requireField(record(op) && count(op.afterHauls) && op.afterHauls >= previousHauls && op.afterHauls <= profile.rewards.length,
@@ -51,19 +58,35 @@ function project(profile: Profile, rawItems: readonly Item[]) {
         items.delete(id)
       }
     } else {
-      requireField(op.type === 'reroll' && scrap + townScrap(profile, index) >= rerollCost, 'Invalid or unfunded reroll')
       const item = owned(op.itemId)
       const range = rollRange(item, op.affixId)
-      requireField(range && count(op.value) && op.value >= range.min && op.value <= range.max, 'Invalid crafted roll')
+      requireField(range, 'Unknown rolled affix')
+      const lockedAffixes = seals.get(item.id) ?? new Set<string>()
+      seals.set(item.id, lockedAffixes)
+      if (op.type === 'seal' || op.type === 'unseal') {
+        const sealing = op.type === 'seal'
+        requireField(lockedAffixes.has(op.affixId) !== sealing, 'Duplicate affix lock')
+        if (sealing) {
+          requireField(scrap + townScrap(profile, index) >= 1, 'Insufficient Scrap for affix seal')
+          lockedAffixes.add(op.affixId)
+          scrap--
+        } else lockedAffixes.delete(op.affixId)
+        continue
+      }
+      requireField(op.type === 'reroll' || op.type === 'hone', 'Unknown crafting operation')
+      const cost = op.type === 'hone' ? 3 : rerollCost
+      requireField(!lockedAffixes.has(op.affixId) && scrap + townScrap(profile, index) >= cost, 'Locked or unfunded roll')
+      if (op.type === 'hone') requireField(op.value === item.affixes.find(row => row.id === op.affixId)!.value + 1, 'Invalid quality step')
+      requireField(count(op.value) && op.value >= range.min && op.value <= range.max, 'Invalid crafted roll')
       // Clone only the changed roll and keep the immutable drop receipt intact.
       const next = structuredClone(item)
       next.affixes.find(affix => affix.id === op.affixId)!.value = op.value
       items.set(item.id, next)
-      scrap -= rerollCost
+      scrap -= cost
     }
   }
   requireField(new Set(ledger.locked).size === ledger.locked.length && ledger.locked.every(id => items.has(id)), 'Invalid locked item')
-  return { items, scrap: scrap + townScrap(profile) }
+  return { items, seals, scrap: scrap + townScrap(profile) }
 }
 
 export function validateCrafting(profile: Profile, rawItems: readonly Item[]) {
@@ -110,6 +133,7 @@ export function rerollAffix(profile: Profile, id: string, affixId: string): Prof
   const item = mutableItem(profile, items, id)
   const range = rollRange(item, affixId)
   requireField(range, 'Select an eligible rolled affix')
+  requireField(!affixSealed(profile,id,affixId), 'Unlock this affix to reroll it')
   requireField(scrap >= rerollCost, 'Insufficient Scrap')
   // Restoring the same workshop checkpoint reproduces the attempted craft.
   let seed = item.provenance.seed
@@ -118,4 +142,27 @@ export function rerollAffix(profile: Profile, id: string, affixId: string): Prof
   }
   const value = range.min + ((seed >>> 0) % (range.max - range.min + 1))
   return append(profile, { type: 'reroll', itemId: id, affixId, value, afterHauls: profile.rewards.length })
+}
+
+export function affixSealed(profile: Profile, id: string, affixId: string) {
+  return project(profile, rawInventoryItems(profile)).seals.get(id)?.has(affixId) ?? false
+}
+export function setAffixSeal(profile: Profile, id: string, affixId: string, seal: boolean): Profile {
+  atWorkshop(profile)
+  const { items, seals, scrap } = project(profile, rawInventoryItems(profile))
+  const item = mutableItem(profile, items, id)
+  requireField(rollRange(item, affixId), 'Select a rolled affix')
+  if ((seals.get(id)?.has(affixId) ?? false) === seal) return profile
+  requireField(!seal || scrap >= 1, 'Sealing costs 1 Scrap')
+  return append(profile, { type: seal ? 'seal' : 'unseal', itemId: id, affixId, afterHauls: profile.rewards.length })
+}
+export function honeAffix(profile: Profile, id: string, affixId: string): Profile {
+  atWorkshop(profile)
+  const { items, seals, scrap } = project(profile, rawInventoryItems(profile))
+  const item = mutableItem(profile, items, id)
+  const value = item.affixes.find(row => row.id === affixId)?.value
+  const range = rollRange(item, affixId)
+  requireField(range && value !== undefined && value < range.max && !seals.get(id)?.has(affixId), 'Choose an unlocked roll below maximum quality')
+  requireField(scrap >= 3, 'Honing costs 3 Scrap')
+  return append(profile, { type: 'hone', itemId: id, affixId, value: value + 1, afterHauls: profile.rewards.length })
 }

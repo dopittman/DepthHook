@@ -1,5 +1,5 @@
 import { starterTuning, type EncounterTuning } from './domain.js'
-import { describeBuildPart, surveyAffixes, surveyBases, surveyPart, surveyStatLabels, surveyUniques, type BuildSlot, type SurveyStat } from './build-gear.js'
+import { gearAffixes, describeBuildPart, surveyAffixes, surveyBases, surveyPart, surveyStatLabels, surveyUniques, type BuildSlot, type SurveyStat } from './build-gear.js'
 import type { HuntId, Slot } from './practice.js'
 
 export interface RewardInput {
@@ -75,8 +75,12 @@ export interface Reward {
   bossTokens: number
   item: LegacyItem | SurveyItem
 }
-export function isSurveyItem(item: Reward['item']): item is SurveyItem {
-  return item.provenance.version === 2
+export interface FrontierItem extends Omit<SurveyItem,'provenance'> {
+  provenance: { version:3, targetId:string, seed:number, transactionId:string, attemptId:string }
+}
+export type GearItem = Reward['item'] | FrontierItem
+export function isSurveyItem(item: GearItem): item is SurveyItem | FrontierItem {
+  return item.provenance.version !== 1
 }
 
 // Version 1 has an isolated PRNG stream for each capture, independent of scene and render timing.
@@ -173,10 +177,10 @@ export function validateReward(value: unknown, source: RewardInput): asserts val
   }
 }
 
-export function describeItem(item: Reward['item']): string {
+export function describeItem(item: GearItem): string {
   if (isSurveyItem(item)) {
     const rolls = item.affixes.map(roll => {
-      const def = surveyAffixes.find(affix => affix.id === roll.id)!
+      const def = gearAffixes.find(affix => affix.id === roll.id)!
       const format = (value: number) => (value > 0 ? '+' : '') + Number(value.toFixed(2))
       return roll.id + ' ' + format(roll.value * def.scale) + ' ' + surveyStatLabels[roll.stat] +
         ' (roll ' + roll.value + ' of ' + def.min + '–' + def.max + ')'
@@ -188,7 +192,7 @@ export function describeItem(item: Reward['item']): string {
   return item.affixes.map(roll => '+' + roll.value + ' ' + statNames[roll.stat]).join(', ')
 }
 
-export function applyItems(tuning: EncounterTuning, items: readonly Reward['item'][]): EncounterTuning {
+export function applyItems(tuning: EncounterTuning, items: readonly GearItem[]): EncounterTuning {
   const result = { ...tuning }
   function add(stat: Stat, value: number) {
     const total = (result[stat] ?? starterTuning[stat]) + value

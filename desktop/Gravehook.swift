@@ -63,6 +63,15 @@ final class Game: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     let checking = CommandLine.arguments.contains("--host-check")
     let port: UInt16 = 42816
     var result: Int32 = 0
+    var checkReport: String?
+    var checkDownload: URL?
+    var downloadChecked = false
+    func finishCheckIfReady() {
+        if let report = checkReport, downloadChecked {
+            print(report + "; native JSON download verified")
+            NSApp.terminate(nil)
+        }
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
         if checking { config.websiteDataStore = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "A0E444FF-B5AD-4805-9CD0-A18D34874F9B")!) }
@@ -109,10 +118,27 @@ final class Game: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        if checking {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("gravehook-check-" + UUID().uuidString + ".json")
+            checkDownload = file
+            completionHandler(file)
+            return
+        }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "gravehook-save.json"
         panel.allowedContentTypes = [.json]
         panel.beginSheetModal(for: window) { result in completionHandler(result == .OK ? panel.url : nil) }
+    }
+    func downloadDidFinish(_ download: WKDownload) {
+        guard checking, let file = checkDownload else { return }
+        do {
+            let data = try Data(contentsOf: file)
+            let record = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            guard record?["schemaVersion"] as? Int == 3 else { fail("Native export omitted the profile"); return }
+            try FileManager.default.removeItem(at: file)
+            downloadChecked = true
+            finishCheckIfReady()
+        } catch { fail(error.localizedDescription) }
     }
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
@@ -132,10 +158,14 @@ final class Game: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             const saved=await store.save(profile,{...profile,settings:{...profile.settings,toggle:!profile.settings.toggle}});
             if ((await store.peek()).revision!==saved.revision) throw Error('Desktop checkpoint did not survive reopen');
             const check=await fetch('./breach.mp3'); if(!check.ok) throw Error('Missing packaged audio');
+            const exportButton=document.querySelector('#save-files [data-export]');
+            if (!exportButton) throw Error('Save export control unavailable');
+            for(let i=0;i<100 && exportButton.disabled;i++) await new Promise(r=>setTimeout(r,50));
+            exportButton.click();
             return 'Phaser loaded offline; IndexedDB revision '+profile.revision+' -> '+saved.revision;
             """, arguments: [:], in: nil, in: .page) { response in
                 switch response {
-                case .success(let report): print(report); NSApp.terminate(nil)
+                case .success(let report): self.checkReport = String(describing: report); self.finishCheckIfReady()
                 case .failure(let error): self.fail(error.localizedDescription)
                 }
             }

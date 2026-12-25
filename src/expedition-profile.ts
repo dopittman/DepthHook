@@ -1,3 +1,7 @@
+import { frontierUniques, patternPrice, patternSources, type PatternReceipt } from './frontier-gear.js'
+import { regionalKitCheckpoint, type RegionalKitLoadout } from './field-kit.js'
+import type { ChartModifier } from './chart-rules.js'
+import { suspendMooringJob } from './mooring-jobs.js'
 import type { Profile } from './contract.js'
 import { allOrders, regionForOrder, expeditionComplete, type BargainChoice, type ExpeditionBank, type ExpeditionOrder, type ExpeditionTarget } from './campaign-content.js'
 import { applyPassives } from './passives.js'
@@ -13,7 +17,11 @@ export interface CampaignRun {
   seed: number
   start: ExpeditionBank
   bank: ExpeditionBank
+  kit?: RegionalKitLoadout
+  fieldNote?: true
+  fittingAfterHauls?: number
   mooringFound?: true
+  chart?: ChartModifier[]
   bargain?: BargainChoice
   banked: ExpeditionTarget[]
   integrity: number
@@ -22,6 +30,7 @@ export interface CampaignRun {
 export interface CampaignLedger {
   active?: CampaignRun
   history: (CampaignRun & { outcome: 'completed' | 'retreated' | 'broken' })[]
+  patterns?: PatternReceipt[]
   redemption?: number
 }
 export const signaturePrice = 12
@@ -66,15 +75,20 @@ export function startExpedition(profile: Profile, order: ExpeditionOrder, seed: 
   while (used.has(seed)) seed = (seed + 1) >>> 0
   const gear = inventoryItems(profile).filter(i => profile.equipped[i.slot] === i.id)
   const tuning = applyPassives(surveyRigTuning(profile.workshopRig ?? starterRig, gear, 'standard', profile.buildLoadout), profile.passives)
-  const active: CampaignRun = { id: region.id + '-' + (ledger.history.length + 1), order, seed, start, bank: start, banked: [], integrity: 100, tuning }
-  return { ...profile, campaign: { ...ledger, active } }
+  const active: CampaignRun = { id: region.id + '-' + (ledger.history.length + 1), order, seed, start, bank: start, ...regionalKitCheckpoint(profile,order,seed), fittingAfterHauls: profile.rewards.length, banked: [], integrity: 100, tuning }
+  return { ...suspendMooringJob(profile), campaign: { ...ledger, active } }
 }
 
+function passageOpen(profile:Profile, order:ExpeditionOrder) {
+  const region = regionForOrder(order)
+  const boss = region.id === 'hollow' ? 'mawspawn' : region.id === 'ossuary' ? 'ossuary-saint' : undefined
+  return Boolean(boss && profile.campaign?.history.some(run=>run.banked.includes(boss)))
+}
 export function expeditionOptions(profile: Profile) {
   const run = profile.campaign?.active
   requireField(run, 'No active expedition')
   return { seed: run.seed, order: run.order, start: run.bank, banked: [...run.banked], integrity: run.integrity,
-    tuning: { ...run.tuning }, bargain: run.bargain, mooringOpen: campaignStatus(profile).openBanks.includes(regionForOrder(run.order).mooring.id) }
+    tuning: { ...run.tuning }, exitOpen:passageOpen(profile,run.order), bargain: run.bargain, kit: run.kit, fieldNote: run.fieldNote, chart: run.chart, mooringOpen: campaignStatus(profile).openBanks.includes(regionForOrder(run.order).mooring.id) }
 }
 
 function close(profile: Profile, run: CampaignRun, outcome: 'completed' | 'retreated' | 'broken'): Profile {
@@ -93,6 +107,7 @@ export function settleExpeditionEvent(profile: Profile, id: string, event: { typ
   const region = regionForOrder(run.order)
   let next = run
   if (event.type === 'mooring-reached' && !run.mooringFound) next = { ...run, mooringFound: true }
+  if (event.type === 'field-note' && run.kit?.quarry && run.kit.quarry.stage !== 'hunt' && !run.fieldNote) next = { ...run, fieldNote: true }
   if (event.type === 'docked') {
     requireField(campaignStatus(profile).openBanks.includes(region.mooring.id), 'Landing is undiscovered')
     if (run.bank !== region.mooring.id) next = { ...run, bank: region.mooring.id }
@@ -103,7 +118,7 @@ export function settleExpeditionEvent(profile: Profile, id: string, event: { typ
     const targets: readonly ExpeditionTarget[] = allOrders[run.order].targets
     requireField(targets.includes(target), 'Target outside expedition order')
     const integrity = event.integrity ?? run.integrity
-    requireField(Number.isFinite(integrity) && integrity > 0 && integrity <= run.integrity, 'Invalid expedition wear')
+    requireField(Number.isFinite(integrity) && integrity > 0 && integrity <= Math.min(100,run.integrity + (target === 'ossuary-saint' && ((run.tuning.rules ?? 0) & 4) ? 15 : 0)), 'Invalid expedition wear')
     const bank = event.bank ?? run.bank
     requireField(bank === 'entry' || (bank === region.mooring.id && campaignStatus(profile).openBanks.includes(bank)), 'Unknown expedition bank')
     next = { ...run, banked: [...run.banked, target], integrity, bank, ...(target === 'salt-witness' && { bargain: 'haul' as const }) }
@@ -137,6 +152,7 @@ export function validateCampaign(profile: Profile) {
   for (const [index, run] of runs(ledger).entries()) {
     requireField(record(run) && Object.hasOwn(allOrders, run.order) && run.id === regionForOrder(run.order).id + '-' + (index + 1), 'Invalid expedition')
     requireField(count(run.seed) && run.seed <= maxSeed && !seeds.has(run.seed), 'Invalid expedition seed')
+    requireField(run.fittingAfterHauls === undefined || (count(run.fittingAfterHauls) && run.fittingAfterHauls <= profile.rewards.length), 'Invalid fitting checkpoint')
     seeds.add(run.seed)
     const region = regionForOrder(run.order)
     requireField(region.id === 'hollow' || cleared.has(region.id === 'ossuary' ? 'mawspawn' : 'ossuary-saint'), 'Skipped campaign depth')
@@ -160,5 +176,49 @@ export function validateCampaign(profile: Profile) {
     } else requireField(!complete && profile.survey?.status !== 'active' && profile.contract?.status !== 'active', 'Overlapping active orders')
     if (run.banked.includes('mawspawn')) tokens++
   }
+  if (ledger.patterns !== undefined) {
+    requireField(Array.isArray(ledger.patterns) && ledger.patterns.length <= frontierUniques.length, 'Invalid boss patterns')
+    const known = new Set<string>(), paid = new Map<string,number>()
+    let last = 0
+    for (const r of ledger.patterns) {
+      const part = frontierUniques.find(p=>p.id===r.baseId)
+      requireField(part && !known.has(r.baseId) && count(r.afterRuns) && r.afterRuns >= last && r.afterRuns <= ledger.history.length &&
+        count(r.afterHauls) && r.afterHauls <= profile.rewards.length, 'Invalid boss pattern receipt')
+      const cost = (paid.get(part.source)??0) + patternPrice
+      requireField(patternBalances(profile,r.afterRuns).get(part.source as typeof patternSources[number])! >= cost, 'Unfunded boss pattern')
+      known.add(r.baseId)
+      paid.set(part.source,cost)
+      last=r.afterRuns
+    }
+  }
   requireField(ledger.redemption === undefined || (count(ledger.redemption) && ledger.redemption >= signaturePrice && ledger.redemption <= tokens), 'Invalid signature receipt')
+}
+
+export function patternBalances(profile:Profile, horizon=profile.campaign?.history.length ?? 0) {
+  const funds = new Map(patternSources.map(id=>[id,0]))
+  const completed = profile.campaign?.history.slice(0,horizon) ?? []
+  for (const run of completed) for (const boss of patternSources) {
+    if (run.fittingAfterHauls !== undefined && run.banked.includes(boss)) funds.set(boss,funds.get(boss)!+1)
+  }
+  return funds
+}
+export function patternCurrency(profile:Profile, source:typeof patternSources[number]) {
+  const debits = profile.campaign?.patterns?.filter(r=>frontierUniques.find(p=>p.id===r.baseId)?.source===source).length ?? 0
+  return patternBalances(profile).get(source)! - debits*patternPrice
+}
+export function makePattern(profile:Profile, baseId:string):Profile {
+  const ledger = profile.campaign, part=frontierUniques.find(p=>p.id===baseId)
+  requireField(ledger && part && !ledger.active && profile.survey?.status !== 'active', 'Choose a boss pattern at the workshop')
+  if (ledger.patterns?.some(r=>r.baseId===baseId)) return profile
+  requireField(patternCurrency(profile,part.source as typeof patternSources[number]) >= patternPrice, 'Insufficient boss marks')
+  return {...profile,campaign:{...ledger,patterns:[...ledger.patterns??[],{baseId,afterRuns:ledger.history.length,afterHauls:profile.rewards.length}]}}
+}
+
+export function crossExpeditionPassage(profile: Profile, destination: ExpeditionOrder, seed: number): Profile {
+  const current = profile.campaign?.active
+  requireField(current, 'Enter a regional dive first')
+  const from = regionForOrder(current.order).id, to = regionForOrder(destination).id
+  requireField(passageOpen(profile,current.order) && ((from === 'hollow' && to === 'ossuary') ||
+    (from === 'ossuary' && to === 'veil')), 'This passage is sealed')
+  return startExpedition(endExpedition(profile), destination, seed)
 }

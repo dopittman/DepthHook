@@ -32,7 +32,7 @@ try {
   await page.locator('#token-redeem:enabled').tap();
   await page.waitForFunction(() => document.querySelector('#token-redeem').textContent === 'Redeemed');
   await page.reload();
-  await page.locator('#build-bench details summary').tap();
+  await page.getByText('Fit individual parts',{exact:true}).tap();
   await page.locator('#build-chain').selectOption('token-exchange/maw-coil');
   await page.waitForFunction(() => !document.querySelector('#survey-action').disabled);
   const saved = () => page.evaluate(async () => (await import('./profile-store.js')).createProfileStore().peek());

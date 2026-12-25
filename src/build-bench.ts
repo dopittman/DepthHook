@@ -74,7 +74,9 @@ export function mountBuildBench(change: (update: (profile: Profile) => Profile) 
     recall.replaceChildren(new Option('Select saved rig', ''), ...(profile.rigRecipes ?? []).map(row => new Option(row.name)))
     recall.disabled = blocked || !profile.rigRecipes?.length
     const loadout = profile.buildLoadout ?? starterBuildLoadout()
-    const fitted = inventoryItems(profile).filter(item => profile.equipped[item.slot] === item.id)
+    const stock = inventoryItems(profile)
+    const earned = campaignStatus(profile).hasSignature ? ['maw-spring'] : []
+    const fitted = stock.filter(item => profile.equipped[item.slot] === item.id)
     const stats = applyPassives(surveyRigTuning(profile.workshopRig ?? starterRig, fitted, 'standard', loadout), profile.passives)
     document.getElementById('rig-stats')!.textContent = (stats.reach / 10).toFixed(1) + ' m reach · ' +
       (stats.reelSpeed / 10).toFixed(1) + ' m/s haul · ' + stats.safeTension + ' safe tension · ' + stats.penetration + ' penetration'
@@ -82,8 +84,8 @@ export function mountBuildBench(change: (update: (profile: Profile) => Profile) 
     preset.value = Object.keys(profile.equipped).length ? '' : matching?.id ?? ''
     description.textContent = preset.value ? matching!.description : 'Your fitted parts set the rig’s handling. The core supplies its utility.'
     for (const { slot, select, hint } of controls) {
-      const acquired = inventoryItems(profile).filter(item => item.slot === slot)
-      const loans = buildChoices(slot, campaignStatus(profile).hasSignature ? ['maw-spring'] : [])
+      const acquired = stock.filter(item => item.slot === slot)
+      const loans = buildChoices(slot, earned)
       const rig = profile.workshopRig ?? starterRig
       const fallback = slot === 'core' || slot === 'relic' ? 'Empty slot' :
         practiceParts[slot].find(part => part.id === rig[slot])!.label

@@ -10,7 +10,11 @@ export async function diveDriver(page, touch) {
     if (touch) await button.tap(); else await button.press('Enter');
   };
   const waitLive = () => page.waitForFunction(() => window.gravehookDive?.snapshot().phase === 'steering' &&
-    document.querySelector('#survey-panel').dataset.view === 'dive');
+    document.querySelector('#survey-panel').dataset.view === 'dive').catch(async error => {
+      const message = await page.locator('#survey-notice').textContent()
+      const phase = await page.evaluate(() => window.gravehookDive?.snapshot()?.phase)
+      throw new Error('Dive did not resume. '+message+' Phase '+phase, {cause:error})
+    });
   async function steerTo(point, done) {
     const stage = page.locator('#dive-stage');
     await stage.scrollIntoViewIfNeeded();

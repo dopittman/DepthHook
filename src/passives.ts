@@ -1,3 +1,4 @@
+import { mooringEarnings } from './mooring-jobs.js'
 import { advancedBranches, advancedPassives } from './advanced-passives.js'
 import type { Profile } from './contract.js'
 import type { baseDiveRig } from './dive.js'
@@ -53,7 +54,7 @@ export function frontierStudy(profile: Profile) { return Boolean(profile.campaig
 export function haulerXP(profile: Profile) {
   const past = profile.campaign?.history ?? []
   const banks = profile.campaign?.active ? [...past, profile.campaign.active] : past
-  return profile.rewards.reduce((sum,r) => sum + r.xp, 0) + banks.reduce((sum,r) => sum + r.banked.length * 40, 0)
+  return mooringEarnings(profile).xp + profile.rewards.reduce((sum,r) => sum + r.xp, 0) + banks.reduce((sum,r) => sum + r.banked.length * 40, 0)
 }
 export function haulerRank(profile: Profile) { return Math.min(45, 1 + Math.floor(haulerXP(profile) / 50)) }
 export function passiveBudget(profile: Profile) {

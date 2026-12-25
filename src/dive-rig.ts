@@ -1,8 +1,8 @@
-import { buildSlots, starterBuildLoadout, surveyAffixes, surveyPart, validateBuildLoadout, type BuildLoadout, type SurveyStat } from './build-gear.js'
+import { buildSlots, starterBuildLoadout, gearAffixes, surveyPart, validateBuildLoadout, type BuildLoadout, type SurveyStat } from './build-gear.js'
 import { baseDiveRig, type DiveTuning } from './dive-params.js'
 import { practiceParts, starterRig, type PracticeRig, type Slot } from './practice.js'
 import { contractModifiers, type ContractModifier } from './profile-definitions.js'
-import { bossRelief, isSurveyItem, type Reward } from './rewards.js'
+import { bossRelief, isSurveyItem, type GearItem } from './rewards.js'
 
 export const divePartEffects: Record<string, string> = {
   'iron-hook': '1 penetration · 16 hook power',
@@ -24,7 +24,7 @@ export function diveRigTuning(rig: PracticeRig): DiveTuning {
   return tuning
 }
 
-export function surveyRigTuning(rig: PracticeRig, items: readonly Reward['item'][], modifier: ContractModifier,
+export function surveyRigTuning(rig: PracticeRig, items: readonly GearItem[], modifier: ContractModifier,
     loadout: BuildLoadout = starterBuildLoadout()) {
   validateBuildLoadout(loadout)
   const practice = { ...rig }
@@ -53,7 +53,7 @@ export function surveyRigTuning(rig: PracticeRig, items: readonly Reward['item']
   for (const item of items) {
     if (isSurveyItem(item)) {
       for (const roll of item.affixes) {
-        const def = surveyAffixes.find(affix => affix.id === roll.id)!
+        const def = gearAffixes.find(affix => affix.id === roll.id)!
         tuning[roll.stat] += roll.value * def.scale
       }
     } else {

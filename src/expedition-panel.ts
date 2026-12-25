@@ -1,6 +1,9 @@
+import { keyLabel } from './input-settings.js'
+import { tileGuidePath } from './cavern.js'
+import { fieldRegion, tools, toolPassages } from './field-kit.js'
 import type { Profile } from './contract.js'
 import { allOrders, regionForOrder, type CampaignRegion, type ExpeditionBank, type ExpeditionOrder, type ExpeditionTarget } from './campaign-content.js'
-import { campaignStatus, expeditionOptions, redeemSignature, settleExpeditionEvent, startExpedition } from './expedition-profile.js'
+import { campaignStatus, crossExpeditionPassage, expeditionOptions, redeemSignature, settleExpeditionEvent, startExpedition } from './expedition-profile.js'
 import { createBreachAudio } from './breach-audio.js'
 import { mountExpeditionScene, type ExpeditionFrame, type ExpeditionStepEvent } from './expedition-scene.js'
 
@@ -103,11 +106,11 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
       <div class="hollow-layout"><div><div id="hollow-stage" tabindex="0" role="group" aria-label="Regional cavern. Drag or use arrow keys to steer. Hold Space after latching to reel."></div>
       <p id="hollow-readings" class="hollow-readings"></p><p id="hollow-cue" role="status"></p></div>
       <aside><details class="settings" id="hollow-chart"><summary>Regional chart</summary><canvas class="hollow-map" id="hollow-live-map" width="225" height="238" aria-label="Hook and chain on the regional chart"></canvas></details>
-      <p id="hollow-objective"></p></aside></div>
+      <p id="hollow-objective"></p><button type="button" id="hollow-locate">Read heading</button><p id="hollow-heading" role="status"></p></aside></div>
       <div class="hollow-controls"><button id="hollow-reel" type="button">Start reeling</button><button id="hollow-utility" type="button">Stun</button>
-      <button id="hollow-pry" type="button" hidden>Pry the plate</button><button id="hollow-free" type="button" hidden>Free the witness</button>
+      <button id="hollow-second" type="button" hidden>Second utility</button><button id="hollow-pry" type="button" hidden>Pry the plate</button><button id="hollow-free" type="button" hidden>Free the witness</button>
       <button id="hollow-trade" type="button" hidden>Trade with the witness</button><button id="hollow-haul" type="button" hidden>Haul the witness</button>
-      <button id="hollow-dock" type="button" hidden>Dock at Rib Landing</button><button id="hollow-continue" type="button" hidden>Continue expedition</button>
+      <button id="hollow-dock" type="button" hidden>Dock at Rib Landing</button><button id="hollow-cross" type="button" hidden>Cross the passage</button><button id="hollow-continue" type="button" hidden>Continue expedition</button>
       <button id="hollow-pause" type="button">Pause</button><button id="hollow-retreat" type="button">Return to town</button></div>
       <p>Drag to steer, or focus the cavern and use the arrow keys. Hold Space or tap the reel button to pull.</p>
     </section>`
@@ -134,7 +137,7 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     const key = order.value as ExpeditionOrder, status = campaignStatus(profile), choice = allOrders[key]
     const usedSeeds = new Set(profile.campaign?.history.map(run => run.seed))
     while (usedSeeds.has(previewSeed)) previewSeed = (previewSeed + 1) >>> 0
-    const region = regionForOrder(key, previewSeed)
+    const region = fieldRegion(regionForOrder(key, previewSeed),profile.fieldKit?.tool)
     const unlocked = region.id === 'hollow' ? status.unlocked : region.id === 'ossuary' ? status.ossuaryUnlocked : status.veilUnlocked
     const mooringOpen = status.openBanks.includes(region.mooring.id)
     set('gate', status.unlocked ? 'The Chain-Eater’s lair opens onto a ribbed shaft. Rib Landing lies on the eastern wall.' :
@@ -150,7 +153,9 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     const firstClear = region.id === 'hollow' ? 'The first Mawspawn haul opens the Ossuary.' :
       region.id === 'ossuary' ? 'The first Saint haul opens the Veil.' : 'The first Leviathan haul brings home its trophy.'
     const condition = region.id === 'ossuary' ? 'Bank the Abyssal Mawspawn first.' : 'Bank the Ossuary Saint first.'
-    set('route', (unlocked ? firstClear : condition) + region.sealedGates.map(g => ' ' + g.name + ' remains sealed.').join(''))
+    const passage = toolPassages[region.id as keyof typeof toolPassages]
+    const landmark = passage ? ' ' + passage.name + (passage.tool === profile.fieldKit?.tool ? ' is open.' : ' opens with ' + tools[passage.tool] + '.') : ''
+    set('route', landmark.trimStart() + ' ' + (unlocked ? firstClear : condition) + region.sealedGates.map(g => ' ' + g.name + ' remains sealed.').join(''))
     set('sable', status.pinnacleCleared ? '“The trophy came up warm. The line is still humming.”' : status.veilUnlocked ?
       '“The Saint’s seal is a chart. Its last mark lies beyond Pale Landing.”' : status.ossuaryUnlocked ?
       '“Listen by the salt choir. One voice there will answer.”' : '“Two sealed arches turn up in the old soundings. The eastern lamp marks a safe landing.”')
@@ -190,7 +195,7 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
   function readings(s: ExpeditionFrame) {
     const active = profile?.campaign?.active
     if (!active) return
-    const region = regionForOrder(active.order, active.seed)
+    const region = fieldRegion(regionForOrder(active.order, active.seed),active.kit?.tool)
     const hauling = s.phase === 'latched' || s.phase === 'reeling'
     const unavailable = blocked || paused
     set('readings', 'Line ' + (s.length / 10).toFixed(1) + ' / ' + (s.reach / 10).toFixed(0) + ' m · Integrity ' + Math.ceil(s.integrity) +
@@ -199,10 +204,16 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     set('cue', paused ? 'Expedition paused.' : s.cue)
     const targets: readonly ExpeditionTarget[] = allOrders[active.order].targets
     const next = targets.filter(t => !s.banked.includes(t) && !(t === 'salt-witness' && (s.bargain === 'free' || s.bargain === 'trade')))
-    set('objective', s.contact ? targetName(s.contact) + ' · ' + sourceNotes[s.contact] : next.map(targetName).join(' · '))
+    const trail = s.quarry ? s.quarry.name + ' · ' + (s.quarry.stage === 'hunt' ? 'Bank this named catch.' : s.quarry.observed ? 'Field note saved. Return on a later voyage.' : s.quarry.stage === 'sign' ? 'Find its signs in the lantern light.' : 'Approach for a sighting.') + ' ' : ''
+    set('objective', trail + (s.contact ? targetName(s.contact) + ' · ' + sourceNotes[s.contact] : next.map(targetName).join(' · ')))
     for (const action of ['free', 'trade', 'haul'] as const) {
       btn(action).hidden = s.bargain !== 'offered'
       btn(action).disabled = unavailable
+    }
+    btn('second').hidden = !s.second
+    if (s.second) {
+      btn('second').disabled = unavailable || !s.second.eligible
+      set('second',s.second.name + ' · ' + keyLabel('Digit2') + (s.second.cooldownTicks ? ' · ' + Math.ceil(s.second.cooldownTicks / 30) + ' s' : ''))
     }
     btn('pry').hidden = !s.armor
     btn('pry').disabled = unavailable || !s.armor?.eligible
@@ -214,11 +225,14 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     const shocking = active.tuning.build === 2 && s.cue.startsWith('Lunge!')
     btn('utility').hidden = !clearingBrood && !bracing && !shocking
     btn('utility').disabled = unavailable || !hauling || (clearingBrood && s.tension > 55)
-    set('utility', clearingBrood ? (s.contact === 'ossuary-saint' ? 'Silence choir' : s.contact === 'hollow-leviathan' ? 'Clear shades' : 'Clear brood') : shocking ? 'Interrupt lunge' : 'Brace the chain')
+    set('utility', (clearingBrood ? (s.contact === 'ossuary-saint' ? 'Silence choir' : s.contact === 'hollow-leviathan' ? 'Clear shades' : 'Clear brood') : shocking ? 'Interrupt lunge' : 'Brace the chain') + ' · ' + keyLabel('Digit1'))
     btn('dock').hidden = s.phase !== 'steering' || s.bank === region.mooring.id || !s.mooringOpen ||
       Math.hypot(s.hook.x - region.mooring.x, s.hook.y - region.mooring.y) > region.mooring.radius
     set('dock', 'Dock at ' + region.mooring.name)
     btn('dock').disabled = unavailable
+    btn('cross').hidden = !s.exit?.nearby
+    btn('cross').disabled = unavailable || !s.exit?.open
+    if (s.exit?.nearby) set('cross',s.exit.open ? 'Cross into ' + regionForOrder(s.exit.destination).name : 'Passage sealed')
     btn('continue').hidden = s.phase !== 'banked'
     btn('continue').disabled = unavailable
     btn('retreat').disabled = unavailable
@@ -230,19 +244,39 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     readings(s)
     const id = activeId
     if (!id) return
-    const durable = events.filter(e => ['mooring-reached', 'docked', 'banked', 'bargain-resolved', 'broken', 'aborted'].includes(e.type))
+    if (s.exit && events.some(e=>e.type === 'passage-crossed')) {
+      const nextOrder = s.exit.destination
+      commit(p => p.campaign?.active?.id === id ? crossExpeditionPassage(p,nextOrder,(p.campaign.active.seed+1)>>>0) : p)
+      return
+    }
+    const durable = events.filter(e => ['mooring-reached', 'docked', 'banked', 'field-note', 'bargain-resolved', 'broken', 'aborted'].includes(e.type))
     if (!durable.length) return
     if (profile?.settings.sound && durable.some(e => e.type === 'banked')) void audio.play()
     commit(p => durable.reduce((next, e) => settleExpeditionEvent(next, id, { ...e, integrity: s.integrity, bank: s.bank }), p))
   }
   btn('reel').onclick = () => scene?.command(scene.snapshot().phase === 'reeling' ? 'reel-stop' : 'reel-start')
+  btn('cross').onclick = () => scene?.command('cross-passage')
   btn('dock').onclick = () => scene?.command('dock')
   btn('continue').onclick = () => scene?.command('continue')
   btn('retreat').onclick = () => scene?.command('abort')
   for (const action of ['free','trade','haul','pry'] as const) btn(action).onclick = () => scene?.command(action)
+  btn('locate').onclick = () => {
+    const active = profile?.campaign?.active, s = scene?.snapshot()
+    if (!active || !s) return
+    const region = fieldRegion(regionForOrder(active.order,active.seed),active.kit?.tool)
+    const target = s.targets[0], destination = s.contact ? s.route[0] : target ?? region.mooring
+    const path = tileGuidePath(region.rows,region.tileSize,s.hook,destination)
+    const next = path.find(p=>Math.hypot(p.x-s.hook.x,p.y-s.hook.y)>6)
+    if (!next) { set('heading','You are at the marked location.'); return }
+    const dx = next.x-s.hook.x, dy = next.y-s.hook.y
+    const angle = Math.round(Math.atan2(dy,dx)/(Math.PI/4))
+    const bearing = ['east','southeast','south','southwest','west','northwest','north','northeast'][(angle+8)%8]
+    set('heading',(s.contact ? 'Anchor' : target?.name ?? region.mooring.name) + ' · next clear stretch ' + Math.ceil(Math.hypot(dx,dy)/10) + ' m ' + bearing + '.')
+  }
+  btn('second').onclick = () => scene?.command('utility-two')
   btn('utility').onclick = () => scene?.command('utility')
   btn('pause').onclick = () => scene?.pause()
-  Object.assign(window, { gravehookExpedition: { snapshot: () => scene?.snapshot(), trace: () => scene?.trace() ?? lastTrace,
+  Object.assign(window, { gravehookExpedition: { snapshot: () => scene?.snapshot(), trace: () => scene?.trace() ?? lastTrace, previousTrace: () => lastTrace,
     worldToScreen: (p: { x: number, y: number }) => scene?.worldToScreen(p) } })
   return (next: Profile | undefined, disabled: boolean, view: string) => {
     profile = next
@@ -262,6 +296,7 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     if (!scene) {
       activeId = active.id
       paused = false
+      set('heading','')
       set('title', regionForOrder(active.order).name + ' · ' + allOrders[active.order].name)
       get<HTMLDetailsElement>('chart').open = !matchMedia('(max-width:680px)').matches
       scene = mountExpeditionScene(stage, expeditionOptions(next), onStep, p => { paused = p; if (scene) readings(scene.snapshot()) })

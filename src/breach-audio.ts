@@ -1,3 +1,4 @@
+import { sfxVolume } from './input-settings.js'
 // The visual receipt always appears. Sound is enabled by an explicit gesture.
 export function createBreachAudio() {
   let context: AudioContext | undefined, buffer: Promise<AudioBuffer> | undefined
@@ -17,7 +18,7 @@ export function createBreachAudio() {
       const loaded = await buffer
       const source = context.createBufferSource(), gain = context.createGain()
       source.buffer = loaded
-      gain.gain.value = .45
+      gain.gain.value = .65 * sfxVolume()
       source.connect(gain).connect(context.destination)
       source.onended = () => { source.disconnect(); gain.disconnect() }
       source.start()

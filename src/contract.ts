@@ -1,3 +1,8 @@
+import { validateOfferings, type DeepOffering } from './deep-offerings.js'
+import { validateInputSettings, type InputSettings } from './input-settings.js'
+import { validateFieldKit, type FieldKitLedger } from './field-kit.js'
+import { suspendMooringJob, validateEndgame, type EndgameLedger } from './mooring-jobs.js'
+import { validateChartLedger } from './abyssal-chart.js'
 import { validateRecipes, type RigRecipe } from './rig-recipes.js'
 import { validateCampaign, campaignStatus, type CampaignLedger } from './expedition-profile.js'
 import { validateChase, type ChaseLedger } from './chase-items.js'
@@ -43,7 +48,7 @@ interface ProfileData {
   contentVersion: 1
   revision: number
   workshopRig?: PracticeRig
-  settings: { toggle: boolean, sound: boolean }
+  settings: { toggle: boolean, sound: boolean } & InputSettings
   rewards: Reward[]
   equipped: Partial<Record<BuildSlot, string>>
   banked: string[]
@@ -59,6 +64,9 @@ export interface Profile extends ProfileData {
   schemaVersion: 3
   buildLoadout?: BuildLoadout
   rigRecipes?: RigRecipe[]
+  offerings?: DeepOffering[]
+  fieldKit?: FieldKitLedger
+  endgame?: EndgameLedger
   campaign?: CampaignLedger
   chase?: ChaseLedger
   town?: TownLedger
@@ -123,6 +131,7 @@ function validateCheckpoint(value: unknown): void {
   requireField(record(value) && value.contentVersion === 1, 'Unsupported profile or content version')
   requireField(count(value.revision), 'Invalid profile revision')
   requireField(record(value.settings) && typeof value.settings.toggle === 'boolean' && typeof value.settings.sound === 'boolean', 'Invalid settings')
+  validateInputSettings(value.settings)
   if (value.workshopRig !== undefined) validateRig(value.workshopRig)
   requireField(Array.isArray(value.history) && Array.isArray(value.banked), 'Missing profile ledger')
   const runs = value.contract === null ? value.history : [...value.history, value.contract]
@@ -182,6 +191,10 @@ export function validateProfile(value: unknown): asserts value is Profile {
   validateChase(value as unknown as Profile)
   const profile = value as unknown as Profile
   validateCampaign(profile)
+  validateChartLedger(profile)
+  validateEndgame(profile)
+  validateFieldKit(profile)
+  validateOfferings(profile)
   validateRecipes(profile)
   if ([profile.buildLoadout, ...(profile.rigRecipes ?? []).map(row => row.parts), profile.survey?.loadout, ...profile.surveyHistory.map(s => s.loadout)].some(rig => rig?.winch === 'maw-spring')) {
     requireField(campaignStatus(profile).hasSignature, 'Unearned Maw Spring')
@@ -261,7 +274,7 @@ export function contractTuning(profile: Profile) {
 }
 
 export function startContract(profile: Profile, seed: number, rig: PracticeRig, modifier: ContractModifier = 'standard'): Profile {
-  if (profile.contract?.status === 'active' || profile.survey) return profile
+  if (profile.contract?.status === 'active' || profile.survey || profile.campaign?.active) return profile
   requireField(Object.hasOwn(contractModifiers, modifier), 'Unknown contract modifier')
   validateRig(rig)
   requireField(count(seed) && seed <= maxSeed, 'Invalid contract seed')
@@ -270,7 +283,7 @@ export function startContract(profile: Profile, seed: number, rig: PracticeRig, 
   while (usedSeeds.has(seed)) seed = (seed + 1) >>> 0
   const id = 'verge-' + (history.length + 1)
   return {
-    ...profile, history,
+    ...suspendMooringJob(profile), history,
     contract: {
       id, definition, modifier, status: 'active', stage: 0, failures: 0, initialSeed: seed,
       ...attemptFields(id, seed, 1), rig: { ...rig }, equipmentLocked: true, captures: [],

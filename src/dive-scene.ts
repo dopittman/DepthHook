@@ -1,3 +1,5 @@
+import { gameKey, keyLabel, useInputSettings } from './input-settings.js'
+import { fieldLoadout } from './field-kit.js'
 import { chaseLoadout, whiteEel } from './chase-items.js'
 import { forgeOpen } from './town.js'
 import { nessaDiveCue } from './field-guide.js'
@@ -68,6 +70,7 @@ async function start() {
   const practiceRig = element<HTMLSelectElement>('practice-rig')
   element('practice-rig-label').hidden = !practice
   const savedPractice = practice ? await createProfileStore().peek().catch(() => undefined) : undefined
+  if (savedPractice) useInputSettings(savedPractice.settings)
   if (savedPractice) practiceRig.add(new Option('My workshop rig', 'saved'))
   for (const preset of buildPresets.filter(p => p.id !== 'starter')) practiceRig.add(new Option(preset.name, preset.id))
   const requested = options.has('seed') ? Number(options.get('seed')) : NaN
@@ -102,7 +105,7 @@ async function start() {
   const arrows = new Set<string>()
   const arrowsDown = () => ({ x: Number(arrows.has('ArrowRight')) - Number(arrows.has('ArrowLeft')),
     y: Number(arrows.has('ArrowDown')) - Number(arrows.has('ArrowUp')) })
-  const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock' | 'service' | 'lantern-toggle' | 'utility' | 'rescue' | 'jaw') => run.enqueue({ tick: state.tick + 1, type })
+  const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock' | 'service' | 'lantern-toggle' | 'utility' | 'rescue' | 'jaw' | 'utility-two') => run.enqueue({ tick: state.tick + 1, type })
 
   const assist = button('assist')
   let assistProfile: Profile | undefined, assistEnabled = false, assistNote = ''
@@ -241,30 +244,37 @@ async function start() {
     if (canPlay() && !paused && state.utility?.eligible && !ended(state)) command('utility')
   }
   button('utility').onclick = activateUtility
+  function activateSecond() { if (canPlay() && !paused && state.second?.eligible && !ended(state)) command('utility-two') }
+  button('utility-two').onclick = activateSecond
   window.addEventListener('keydown', event => {
+    const code = gameKey(event.code)
     if (!canPlay() || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
     const target = event.target as HTMLElement
-    if (event.code === 'Escape' && !event.repeat) { event.preventDefault(); togglePause(); return }
+    if (code === 'Escape' && !event.repeat) { event.preventDefault(); togglePause(); return }
     if (target.matches('input,select,textarea') || target.isContentEditable) return
-    if (event.code === 'KeyM' && !event.repeat) { chartPanel.open = !chartPanel.open; return }
+    if (code === 'KeyM' && !event.repeat) { chartPanel.open = !chartPanel.open; return }
     if (paused || ended(state)) return
-    if ((event.code === 'Digit1' || event.code === 'Numpad1') && !event.repeat && state.utility) {
+    if ((code === 'Digit2' || code === 'Numpad2') && !event.repeat && state.second) {
+      event.preventDefault()
+      activateSecond()
+    }
+    if ((code === 'Digit1' || code === 'Numpad1') && !event.repeat && state.utility) {
       event.preventDefault()
       activateUtility()
     }
-    if (event.code === 'KeyL' && !event.repeat && !button('lantern').disabled) {
+    if (code === 'KeyL' && !event.repeat && !button('lantern').disabled) {
       event.preventDefault()
       stopAssist('Manual control.')
       command('lantern-toggle')
     }
-    if (event.code.startsWith('Arrow')) {
+    if (code.startsWith('Arrow')) {
       stopAssist('Manual control.')
       event.preventDefault()
       guiding = ''
-      arrows.add(event.code)
+      arrows.add(code)
       if (held) swing(arrowsDown().x)
     }
-    if ((event.code === 'Space' || (event.code === 'Enter' && target === reel)) &&
+    if ((code === 'Space' || (code === 'Enter' && target === reel)) &&
         (target === reel || !target.closest('button,summary,a'))) {
       event.preventDefault()
       if (!event.repeat && !pressedSpace) {
@@ -274,8 +284,9 @@ async function start() {
     }
   })
   window.addEventListener('keyup', event => {
-    if (arrows.delete(event.code) && held) swing(arrowsDown().x)
-    if ((event.code === 'Space' || event.code === 'Enter') && pressedSpace) {
+    const code = gameKey(event.code)
+    if (arrows.delete(code) && held) swing(arrowsDown().x)
+    if ((code === 'Space' || code === 'Enter') && pressedSpace) {
       event.preventDefault()
       pressedSpace = false
       if (!toggle.checked) stopPull()
@@ -353,6 +364,8 @@ async function start() {
     checkpoint = element<HTMLSelectElement>('train').value === 'encounters' ? { encounters: true, layoutSeed: seed, capturedIds: [], integrity: 100, lantern: fullLantern() } : undefined
     const preset = buildPresets.find(p => p.id === practiceRig.value)
     if (practiceRig.value === 'saved' && savedPractice) {
+      const kit = fieldLoadout(savedPractice)
+      if (kit) checkpoint = {...checkpoint, kit, capturedIds:[], integrity:100, lantern:fullLantern()}
       rig = { ...savedPractice.workshopRig ?? starterRig }
       const items = inventoryItems(savedPractice).filter(item => savedPractice.equipped[item.slot] === item.id)
       tuning = applyPassives(surveyRigTuning(rig, items, 'standard', savedPractice.buildLoadout), savedPractice.passives)
@@ -454,10 +467,18 @@ async function start() {
     const rescue = state.rescue
     button('rescue').hidden = !rescue?.nearby || rescue.carrying || rescue.arrived
     button('rescue').disabled = unavailable || terminal
+    const second = state.second
+    button('utility-two').hidden = !second
+    if (second) {
+      setText(button('utility-two'), second.name + ' · ' + keyLabel('Digit2') + (second.cooldownTicks ? ' · ' + Math.ceil(second.cooldownTicks / 30) + ' s' : ''))
+      button('utility-two').disabled = unavailable || terminal || !second.eligible
+    }
     const power = state.utility
-    element('power').hidden = !power || riding
+    element('power').hidden = (!power && !second) || riding
+    button('utility').hidden = !power
+    element('utility-state').hidden = !power
     if (power) {
-      setText(button('utility'), power.name + ' · 1')
+      setText(button('utility'), power.name + ' · ' + keyLabel('Digit1'))
       button('utility').disabled = unavailable || terminal || !power.eligible || power.cooldownTicks > 0
       const help = tuning.build === 1 ? 'Stabilize a heavy pull.' : tuning.build === 2 ?
         'Pulse during a thrash or bite warning.' : 'Latch near a second small creature to cast an echo.'
@@ -607,7 +628,7 @@ async function start() {
         const equipped = inventoryItems(profile).filter(item => profile.equipped[item.slot] === item.id)
         tuning = applyPassives(surveyRigTuning(rig, equipped, saved.modifier, saved.loadout), profile.passives)
         checkpoint = { capturedIds: caughtSpecimens(saved.captures).map(capture => capture.targetId), integrity: saved.integrity,
-          ...(saved.rulesVersion === 2 && { encounters: true, layoutSeed: saved.seed, priedShell: profile.priedShell, oddaRescued: forgeOpen(profile), chaseItems: chaseLoadout(profile) }),
+          ...(saved.rulesVersion === 2 && { encounters: true, layoutSeed: saved.seed, priedShell: profile.priedShell, oddaRescued: forgeOpen(profile), chaseItems: chaseLoadout(profile), ...(profile.fieldKit && {kit:fieldLoadout(profile)}) }),
           ...(profile.openPassage && { passageOpen: true }),
           lantern: saved.lantern ?? fullLantern(),
           mooring: { open: profile.openMoorings?.includes(vergeMooring.id) ?? false, start: checkpointBank(saved.origin) } }

@@ -278,3 +278,38 @@ test('a heavy rig and a shock rig each clear the three-stage Leviathan and its s
     } finally { p.run.dispose() }
   }
 })
+test('the five compatible anomalies change the live return and replay with their exact seeded pool',()=>{
+  const times={}
+  for(const [order,target,chart] of [
+    ['herd','bell-jellies',['migration']],['mawspawn','mawspawn',['titanic']],
+    ['carry','reliquary',['hoard']],['carry','reliquary',['brittle']],['carry','reliquary',['restless']],['carry','reliquary',undefined]
+  ]){
+    const options={seed:42,order,chart,...(chart?.includes('brittle') && {tuning:{tensionLoad:85}})}
+    const p=pilot(options)
+    try {
+      if(order!=='carry') p.dock()
+      p.approach(target)
+      if(chart?.includes('hoard')) assert.equal(p.state().resistance,30)
+      if(chart?.includes('restless')) {
+        const start=p.state().tick
+        while(p.state().tick<start+148)p.tick()
+        assert.match(p.state().cue,/Surge rising/)
+        p.press('reel-start')
+        while(p.state().tick<start+179)p.tick()
+        assert.ok(p.state().integrity<=95)
+      }
+      if(chart?.includes('brittle')){
+        p.press('reel-start')
+        p.tick()
+        for(let t=0;t<300 && p.state().phase==='reeling' && p.state().cargoIntegrity===100;t++) p.tick()
+        assert.ok(p.state().cargoIntegrity<100)
+        assert.ok(p.state().tension>48)
+      }
+      p.haul()
+      assert.equal(p.state().phase,'hauled',JSON.stringify({chart,pos:p.state().hook,phase:p.state().phase}))
+      times[chart?.[0]??'ordinary']=p.state().tick
+      for (const fps of [30,60]) replay(options,p.run,fps)
+    } finally {p.run.dispose()}
+  }
+  assert.ok(times.hoard>times.ordinary)
+})

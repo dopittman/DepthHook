@@ -1,3 +1,4 @@
+import { choosePhaserRenderer } from './phaser-backend.js'
 import type PhaserAPI from 'phaser'
 import { chainPoints, chainColor, spoolSpoke, creatureArt, contactHalo } from './chain.js'
 import type { Point, Snapshot } from './domain.js'
@@ -78,7 +79,7 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
     }
 
     new Phaser.Game({
-      type: Phaser.WEBGL,
+      type: choosePhaserRenderer(Phaser),
       parent: host,
       width: 360,
       height: 560,

@@ -1,3 +1,4 @@
+import { frontierAffixes, frontierBases, frontierUniques } from './frontier-gear.js'
 import { record, requireField } from './profile-definitions.js'
 
 export const buildSlots = ['hook', 'chain', 'winch', 'core', 'relic'] as const
@@ -12,7 +13,7 @@ export const surveyStatLabels = {
 }
 export type SurveyStat = keyof typeof surveyStatLabels
 
-interface Part {
+export interface Part {
   id: string
   name: string
   slot: BuildSlot
@@ -50,7 +51,7 @@ export const regionalParts: readonly Part[] = [
     description: 'A spring wound from the Mawspawn mantle. Haul faster and shed extra strain when releasing through a surge.',
     effects: { reelSpeed: 18, tensionLoad: 2 } },
 ]
-const parts = new Map([...surveyBases, ...surveyUniques, ...regionalParts].map(part => [part.id, part]))
+const parts = new Map([...surveyBases, ...surveyUniques, ...regionalParts, ...frontierBases, ...frontierUniques].map(part => [part.id, part]))
 export function surveyPart(id: string): Part {
   const part = parts.get(id)
   if (!part) throw new Error('Unknown survey part ' + id)
@@ -91,7 +92,7 @@ export const buildPresets: readonly { id: string, name: string, description: str
     hook: 'ghost-crook', chain: 'copperwire', winch: 'quickspool', core: 'hollow-core', relic: 'ghost-eye' } },
 ]
 
-interface AffixDefinition {
+export interface AffixDefinition {
   id: string
   slots: readonly BuildSlot[]
   stat: SurveyStat
@@ -114,3 +115,5 @@ export const surveyAffixes: readonly AffixDefinition[] = [
   { id: 'toothed', slots: ['relic'], stat: 'bossReliefBonus', min: 3, max: 10, scale: 1 },
   { id: 'backstopped', slots: ['winch'], stat: 'escapeSpeed', min: 1, max: 2, scale: -1 },
 ]
+
+export const gearAffixes = [...surveyAffixes, ...frontierAffixes]

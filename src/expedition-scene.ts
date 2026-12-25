@@ -1,3 +1,6 @@
+import { choosePhaserRenderer } from './phaser-backend.js'
+import { fieldRegion, tools, toolPassages, type FieldTool } from './field-kit.js'
+import { gameKey } from './input-settings.js'
 import type PhaserAPI from 'phaser'
 import type { Point } from './domain.js'
 import { regionForOrder, type CampaignRegion } from './campaign-content.js'
@@ -12,7 +15,7 @@ type Options = Parameters<typeof createExpeditionRun>[0]
 type Action = Exclude<Parameters<Run['enqueue']>[0]['type'], 'steer'>
 type Ink = PhaserAPI.GameObjects.Graphics
 
-function paintCavern(scene: PhaserAPI.Scene, region: CampaignRegion) {
+function paintCavern(scene: PhaserAPI.Scene, region: CampaignRegion, tool?: FieldTool) {
   const ink = scene.add.graphics(), size = region.tileSize
   const hollow = region.id === 'hollow', chapel = region.id === 'ossuary'
   const rock = hollow ? 0x262332 : chapel ? 0x37302c : 0x1a3039
@@ -39,6 +42,13 @@ function paintCavern(scene: PhaserAPI.Scene, region: CampaignRegion) {
     }
     if (region.rows[r - 1]?.[c] === '.') ink.lineStyle(3, 0x807086).lineBetween(x, y + 1, x + 48, y + 1)
     if (region.rows[r + 1]?.[c] === '.') ink.lineStyle(2, 0x665976).lineBetween(x, y + 47, x + 48, y + 47)
+  }
+  const passage = toolPassages[region.id as keyof typeof toolPassages]
+  if (passage) {
+    const x = (passage.first - .38)*size, y = (passage.row + .5)*size, open = tool === passage.tool
+    ink.lineStyle(2, open ? 0xa0e3c3 : 0xe3b16e).strokeCircle(x,y,8)
+    if (!open) ink.lineBetween(x-5,y-5,x+5,y+5)
+    scene.add.text(x,y+12,passage.name + ' · ' + (open ? 'open' : tools[passage.tool]), {fontFamily:'Georgia, serif',fontSize:'10px',color:'#dfd0ad'}).setOrigin(.5,0)
   }
   const { entry, mooring, pocket } = region
   for (const site of [entry, mooring]) {
@@ -75,8 +85,28 @@ function paintCatch(ink: Ink, s: ExpeditionFrame, reduced: boolean) {
   const wave = reduced ? 0 : Math.sin(s.tick / 13) * 2
   tracePath(ink.lineStyle(3.6, 0x0b1017), s.route).strokePath()
   tracePath(ink.lineStyle(1.8, s.tension > 70 ? 0xff8d70 : 0xcbb27e), s.route).strokePath()
+  if (s.exit) {
+    const {x,y,open} = s.exit
+    ink.lineStyle(3,open ? 0xa9d6bb : 0xa78d7d).strokeRoundedRect(x-13,y-20,26,38,11)
+    for (let i=0;i<3;i++) ink.lineBetween(x-8+i*2,y+8-i*5,x+9,y+8-i*5)
+  }
   for (const target of s.targets) {
     const { x, y } = target
+    if (s.quarry?.target === target.id && s.quarry.stage === 'sign') {
+      for (let n = 0; n < 3; n++) {
+        const u = x - 20 - n * 6, v = y + 10 + n * 3
+        ink.lineStyle(1.5,0xc8b680,.85).lineBetween(u-3,v+2,u,v-3).lineBetween(u,v-3,u+1,v+1)
+      }
+    }
+    if (s.quarry?.target === target.id && s.quarry.stage === 'sight' && s.quarry.observed) {
+      ink.lineStyle(1.5,0xa7dfd5,.8).strokeEllipse(x+19+wave,y-17,30,11)
+      ink.lineBetween(x+34+wave,y-17,x+42+wave,y-23)
+    }
+    if (s.quarry?.target === target.id && s.quarry.stage === 'hunt') {
+      const r = target.radius + 7
+      ink.lineStyle(1.5, 0xe8cb85).strokeCircle(x,y,r)
+      for (const side of [-1,1]) ink.fillStyle(0xf2d995).fillTriangle(x+side*r,y-4,x+side*(r+5),y,x+side*r,y+4)
+    }
     if (target.id === 'bell-jellies' && s.contact === target.id) {
       jelly(ink, { x: x - 7, y }, 7, wave)
       jelly(ink, { x: x + 5, y: y + 4 }, 8, -wave)
@@ -126,7 +156,7 @@ function paintCatch(ink: Ink, s: ExpeditionFrame, reduced: boolean) {
 
 export function mountExpeditionScene(host: HTMLElement, options: Options,
     onStep: (state: ExpeditionFrame, events: ExpeditionStepEvent[]) => void, onPause: (paused: boolean) => void) {
-  const region = regionForOrder(options.order, options.seed)
+  const region = fieldRegion(regionForOrder(options.order, options.seed),options.kit?.tool)
   const run = createExpeditionRun(options), step = 1000 / 30
   let state = run.snapshot(), eventCount = 0, accumulator = 0, blocked = false, paused = false, disposed = false
   let axis = { x: 0, y: 0 }, pointer: { id: number, x: number, y: number } | undefined, spaceHeld = false
@@ -142,7 +172,7 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
     const rect = host.getBoundingClientRect()
     return { x: cameraX + (client.x - rect.left) / zoom, y: cameraY + (client.y - rect.top) / zoom }
   }
-  function canAct() { return !disposed && !blocked && !paused && !['hauled', 'broken', 'aborted'].includes(state.phase) }
+  function canAct() { return !disposed && !blocked && !paused && !['hauled', 'broken', 'aborted', 'crossed'].includes(state.phase) }
   function command(type: Action) { if (canAct()) run.enqueue({ type, tick: state.tick + 1 }) }
   function applySteer() {
     let x = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')), y = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'))
@@ -161,12 +191,15 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
     axis = { x, y }
     run.enqueue({ type: 'steer', tick: state.tick + 1, ...axis })
   }
+  function releaseSpace() {
+    if (spaceHeld && !disposed && !['hauled','broken','aborted','crossed'].includes(state.phase)) run.enqueue({ tick: state.tick + 1, type: 'reel-stop' })
+    spaceHeld = false
+  }
   function clearInputs() {
     keys.clear()
     if (pointer && host.hasPointerCapture(pointer.id)) host.releasePointerCapture(pointer.id)
     pointer = undefined
-    if (spaceHeld) command('reel-stop')
-    spaceHeld = false
+    releaseSpace()
   }
   function setPaused(next: boolean) {
     if (disposed || next === paused) return
@@ -189,17 +222,21 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
     host.addEventListener(event, e => { if (pointer?.id === (e as PointerEvent).pointerId) pointer = undefined }, opts)
   }
   host.addEventListener('keydown', e => {
-    if (e.code === 'Escape') { e.preventDefault(); if (!e.repeat) setPaused(!paused); return }
+    const code = gameKey(e.code)
+    if (code === 'Escape') { e.preventDefault(); if (!e.repeat) setPaused(!paused); return }
     if (!canAct()) return
-    if (e.code.startsWith('Arrow')) { e.preventDefault(); keys.add(e.code) }
-    if (e.code === 'Space') {
+    if (code.startsWith('Arrow')) { e.preventDefault(); keys.add(code) }
+    if ((code === 'Digit1' || code === 'Numpad1') && !e.repeat) { e.preventDefault(); command('utility') }
+    if ((code === 'Digit2' || code === 'Numpad2') && !e.repeat && state.second?.eligible) { e.preventDefault(); command('utility-two') }
+    if (code === 'Space') {
       e.preventDefault()
       if (!e.repeat && state.phase === 'latched') { command('reel-start'); spaceHeld = true }
     }
   }, opts)
   host.addEventListener('keyup', e => {
-    keys.delete(e.code)
-    if (e.code === 'Space' && spaceHeld) { command('reel-stop'); spaceHeld = false }
+    const code = gameKey(e.code)
+    keys.delete(code)
+    if (code === 'Space') releaseSpace()
   }, opts)
   host.addEventListener('blur', clearInputs, opts)
   window.addEventListener('blur', () => setPaused(true), opts)
@@ -210,14 +247,14 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
     private hook?: PhaserAPI.GameObjects.Image
     preload() { this.load.image('hollow-hook', './brass-hook.webp') }
     create() {
-      paintCavern(this, region)
+      paintCavern(this, region, options.kit?.tool)
       this.marks = this.add.graphics()
       this.hook = this.add.image(0, 0, 'hollow-hook').setDisplaySize(17, 23)
       this.cameras.main.setOrigin(0, 0)
     }
     update(_now: number, elapsed: number) {
       if (disposed || !this.marks || !this.hook) return
-      if (!blocked && !paused && !document.hidden && !['hauled', 'broken', 'aborted'].includes(state.phase)) accumulator += Math.min(elapsed, 250)
+      if (!blocked && !paused && !document.hidden && !['hauled', 'broken', 'aborted', 'crossed'].includes(state.phase)) accumulator += Math.min(elapsed, 250)
       while (accumulator + 1e-7 >= step && !blocked && !paused && !disposed) {
         applySteer()
         state = run.advance(step)
@@ -226,7 +263,7 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
         const next = events.slice(eventCount)
         eventCount = events.length
         onStep(state, next)
-        if (['hauled','broken','aborted'].includes(state.phase)) { accumulator = 0; break }
+        if (['hauled','broken','aborted','crossed'].includes(state.phase)) { accumulator = 0; break }
       }
       if (disposed) return
       const w = Math.max(1, host.clientWidth), h = Math.max(1, host.clientHeight)
@@ -239,14 +276,15 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
       this.hook.setPosition(state.hook.x, state.hook.y)
     }
   }
-  const game = new Phaser.Game({ parent: host, type: Phaser.AUTO, width: host.clientWidth || 360, height: host.clientHeight || 400,
+  const game = new Phaser.Game({ parent: host, type: choosePhaserRenderer(Phaser), width: host.clientWidth || 360, height: host.clientHeight || 400,
     scene: HollowScene, backgroundColor: '#171824', banner: false, input: { keyboard: false, mouse: false, touch: false, gamepad: false }, audio: { noAudio: true } })
   return {
     command, worldToScreen: screenPoint, snapshot: () => run.snapshot(),
     trace: () => ({ version: 1, options: structuredClone(options), commands: run.commands(), events: run.events(), snapshot: run.snapshot(), endTick: state.tick }),
     setBlocked(next: boolean) {
       if (next === blocked) return
-      if (next) clearInputs()
+      // A disk checkpoint briefly suspends stepping. Keep tracking the player's
+      // held arrows or finger so crossing a new landing doesn't cancel steering.
       blocked = next
       accumulator = 0
     },

@@ -1,8 +1,9 @@
+import { frontierDrop, frontierUniques, patternItem } from './frontier-gear.js'
 import { craftedInventory } from './crafting.js'
 import { surveyPart, surveyUniques } from './build-gear.js'
 import type { Profile } from './contract.js'
 import { count, record, requireField } from './profile-definitions.js'
-import type { Reward } from './rewards.js'
+import type { GearItem } from './rewards.js'
 
 export const uniquePrice = 15
 export interface Exchange { baseId: string, afterHauls: number }
@@ -34,8 +35,8 @@ export function validateExchanges(profile: Profile) {
   }
 }
 
-export function rawInventoryItems(profile: Profile, beforeHaul = profile.rewards.length): Reward['item'][] {
-  const drops = profile.rewards.slice(0, beforeHaul).map(r => r.item)
+export function rawInventoryItems(profile: Profile, beforeHaul = profile.rewards.length): GearItem[] {
+  const drops: GearItem[] = profile.rewards.slice(0, beforeHaul).map(r => r.item)
   for (const entry of profile.exchanges ?? []) {
     if (entry.afterHauls > beforeHaul) continue
     const part = surveyPart(entry.baseId)
@@ -43,6 +44,16 @@ export function rawInventoryItems(profile: Profile, beforeHaul = profile.rewards
     drops.push({ id, baseId: part.id, name: part.name, rarity: 'Unique', slot: part.slot, affixes: [],
       provenance: { version: 2, species: 'chain-eater', targetId: 'token-exchange', attemptId: id,
         transactionId: id, seed: 0, first: false } })
+  }
+  const campaign = profile.campaign
+  if (campaign) for (const run of [...campaign.history, ...(campaign.active ? [campaign.active] : [])]) {
+    if (run.fittingAfterHauls !== undefined && run.fittingAfterHauls <= beforeHaul) {
+      for (const target of run.banked) drops.push(frontierDrop(run,target))
+    }
+  }
+  for (const receipt of campaign?.patterns ?? []) {
+    const part = frontierUniques.find(p=>p.id===receipt.baseId)
+    if (part && receipt.afterHauls <= beforeHaul) drops.push(patternItem(part,receipt))
   }
   return drops
 }

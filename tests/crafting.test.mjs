@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { beginSurvey, contractTuning, decodeProfile, endSurvey, equipItem, finishAttempt, freshProfile, lockSurveyEquipment,
   settleSurvey, startContract, unequipSlot } from '../dist/contract.js'
-import { craftingScrap, isItemLocked, rerollAffix, rerollCost, rollRange, salvageItems, salvageYield, setItemLock } from '../dist/crafting.js'
+import { affixSealed, honeAffix, setAffixSeal, craftingScrap, isItemLocked, rerollAffix, rerollCost, rollRange, salvageItems, salvageYield, setItemLock } from '../dist/crafting.js'
 import { surveyRigTuning } from '../dist/dive-rig.js'
 import { starterTuning } from '../dist/domain.js'
 import { starterRig } from '../dist/practice.js'
@@ -109,4 +109,20 @@ test('unique effects remain fixed and the historical recovery receipt verifies e
   assert.equal(rawInventoryItems(sold).find(item => item.id === coil.id).baseId, 'maw-coil')
   assert.ok(!inventoryItems(sold).some(item => item.id === coil.id))
   assert.equal(craftingScrap(sold), 8)
+})
+
+test('sealing protects a roll and honing charges once for a permanent bounded improvement', () => {
+  const town = earnLegacyGear()
+  const [item,...spares] = inventoryItems(town)
+  const funded = salvageItems(town,spares.map(i=>i.id))
+  const locked = reload(setAffixSeal(funded,item.id,'swift',true))
+  assert.ok(affixSealed(locked,item.id,'swift'))
+  assert.equal(setAffixSeal(locked,item.id,'swift',true),locked)
+  assert.throws(()=>rerollAffix(locked,item.id,'swift'))
+  assert.throws(()=>honeAffix(locked,item.id,'swift'))
+  const open = setAffixSeal(locked,item.id,'swift',false)
+  const improved = reload(honeAffix(open,item.id,'swift'))
+  assert.equal(inventoryItems(improved)[0].affixes[0].value,3)
+  assert.equal(craftingScrap(improved),craftingScrap(funded)-4)
+  assert.throws(()=>honeAffix(improved,item.id,'swift'))
 })

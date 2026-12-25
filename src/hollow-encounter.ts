@@ -1,4 +1,6 @@
+import { quarries, validKit, fieldAction, fieldRegion, type RegionalKitLoadout } from './field-kit.js'
 import { allOrders, expeditionComplete, regionForOrder, type BargainChoice, type ExpeditionBank, type ExpeditionOrder, type ExpeditionTarget, type RegionTarget } from './campaign-content.js'
+import { checkChart, type ChartModifier } from './chart-rules.js'
 import { moveWithinWalls, tileSegmentClear } from './cavern.js'
 import { baseDiveRig, type DiveTuning } from './dive-params.js'
 import { between, distance, extendRouteIn, hookRadius, retractRoute, type ChainRoute } from './dive-route.js'
@@ -6,6 +8,9 @@ import { ticksPerSecond, type Point } from './domain.js'
 import { createHookPhysics } from './hook-physics.js'
 
 export interface ExpeditionOptions {
+  exitOpen?: boolean
+  kit?: RegionalKitLoadout
+  fieldNote?: true
   seed: number
   order: ExpeditionOrder
   start?: ExpeditionBank
@@ -13,12 +18,13 @@ export interface ExpeditionOptions {
   banked?: readonly ExpeditionTarget[]
   integrity?: number
   bargain?: BargainChoice
+  chart?: readonly ChartModifier[]
   tuning?: DiveTuning
 }
 export type ExpeditionCommand = { tick: number, type: 'steer', x: number, y: number } |
-{ tick: number, type: 'reel-start' | 'reel-stop' | 'utility' | 'dock' | 'continue' | 'abort' | 'free' | 'trade' | 'haul' | 'pry' }
-export type ExpeditionPhase = 'steering' | 'latched' | 'reeling' | 'banked' | 'hauled' | 'broken' | 'aborted'
-type EventName = 'latched' | 'mooring-reached' | 'docked' | 'cargo-scraped' | 'school-penned' | 'lunge-warned' |
+{ tick: number, type: 'reel-start' | 'reel-stop' | 'cross-passage' | 'utility-two' | 'utility' | 'dock' | 'continue' | 'abort' | 'free' | 'trade' | 'haul' | 'pry' }
+export type ExpeditionPhase = 'crossed' | 'steering' | 'latched' | 'reeling' | 'banked' | 'hauled' | 'broken' | 'aborted'
+type EventName = 'passage-crossed' | 'field-note' | 'field-utility' | 'latched' | 'mooring-reached' | 'docked' | 'cargo-scraped' | 'school-penned' | 'lunge-warned' |
   'lunge-hit' | 'mantle-stunned' | 'brood-spawned' | 'brood-cleared' | 'bargain-resolved' | 'plate-pried' | 'armor-restored' | 'phase-changed' | 'banked' | 'hauled' | 'broken' | 'aborted'
 export interface ExpeditionEvent { tick: number, type: EventName, targetId?: ExpeditionTarget, choice?: BargainChoice }
 export interface ExpeditionSnapshot {
@@ -40,14 +46,17 @@ export interface ExpeditionSnapshot {
   resistance: number
   bargain?: BargainChoice | 'offered'
   armor?: { open: boolean, ticks: number, eligible: boolean }
+  exit?: Point & {open:boolean,nearby:boolean,destination:'ossuary-carry'|'veil-leviathan'}
+  quarry?: {name:string, stage:string, observed:boolean, target:ExpeditionTarget}
+  second?: {name:string,eligible:boolean,cooldownTicks:number}
   bossPhase?: 1 | 2 | 3
   cargoIntegrity: number
   cue: string
 }
 const seconds = 1 / ticksPerSecond
 const copy = ({ x, y }: Point): Point => ({ x, y })
-const terminal = (phase: ExpeditionPhase) => phase === 'hauled' || phase === 'broken' || phase === 'aborted'
-const buttons = ['reel-start', 'reel-stop', 'utility', 'dock', 'continue', 'abort', 'free', 'trade', 'haul', 'pry'] as const
+const terminal = (phase: ExpeditionPhase) => phase === 'hauled' || phase === 'broken' || phase === 'aborted' || phase === 'crossed'
+const buttons = ['cross-passage', 'utility-two', 'reel-start', 'reel-stop', 'utility', 'dock', 'continue', 'abort', 'free', 'trade', 'haul', 'pry'] as const
 function closest(a: Point, b: Point, p: Point) {
   const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy
   return length2 ? between(a, b, Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2))) : a
@@ -56,8 +65,19 @@ function closest(a: Point, b: Point, p: Point) {
 export function createExpeditionRun(options: ExpeditionOptions) {
   if (!options || !Number.isSafeInteger(options.seed) || options.seed < 0 || options.seed > 0xffffffff ||
     !Object.hasOwn(allOrders, options.order)) throw new RangeError('Invalid Hollow expedition')
+  const kit = options.kit
+  if (kit !== undefined && !validKit(kit,options.order)) throw new RangeError('Invalid expedition field kit')
+  const hunt = kit?.quarry, quarry = hunt && quarries[hunt.id], second = kit && fieldAction(kit)
+  if (options.fieldNote !== undefined && (options.fieldNote !== true || !hunt || hunt.stage === 'hunt')) throw new RangeError('Invalid expedition field note')
+  let fieldNote = Boolean(options.fieldNote), secondReady = 0, vented = false
+  const chart = options.chart ?? []
+  if (options.chart !== undefined) checkChart(options.order, chart)
   const required: readonly ExpeditionTarget[] = allOrders[options.order].targets
-  const region = regionForOrder(options.order, options.seed)
+  const region = fieldRegion(regionForOrder(options.order, options.seed),kit?.tool)
+  if (options.exitOpen !== undefined && typeof options.exitOpen !== 'boolean') throw new RangeError('Invalid regional passage')
+  const bossRoom = region.targets.find(t => t.id === 'mawspawn' || t.id === 'ossuary-saint')
+  const passage = options.exitOpen !== undefined && bossRoom ? {x:bossRoom.x+96,y:bossRoom.y,
+    destination:region.id === 'hollow' ? 'ossuary-carry' as const : 'veil-leviathan' as const} : undefined
   const visible = (a: Point, b: Point, radius = hookRadius) => tileSegmentClear(region.rows, region.tileSize, a, b, radius)
   const banked = [...options.banked ?? []]
   let bargain = options.bargain ?? (banked.includes('salt-witness') ? 'haul' : undefined)
@@ -76,19 +96,25 @@ export function createExpeditionRun(options: ExpeditionOptions) {
   let phase: ExpeditionPhase = expeditionComplete(options.order, banked, bargain) ? 'hauled' : 'steering'
   let contact: ExpeditionTarget | null = null, steer = { x: 0, y: 0 }, tick = 0, accumulator = 0, disposed = false
   let priedUntil = 0, latchTick = 0, bossPhase: 1 | 2 | 3 = 1
+  const hasRule = (bit:number) => Boolean(rig.rules & bit)
+  let anchorSpent = false
   let resistance = 0, tension = 0, cargoIntegrity = 100, scraping = false, latchLength = 0
   let lungeAt = 0, stunUntil = 0, nextLunge = 0, broodSpawned = false, addCount = 0, cooldownUntil = 0
   const byTick = new Map<number, ExpeditionCommand[]>(), history: ExpeditionCommand[] = [], events: ExpeditionEvent[] = []
   const tip = () => route.points.at(-1)!
   const jellyStart = region.targets.find(t => t.id === 'bell-jellies')
-  const school = jellyStart ? [-1, 0, 1].map((side, i) => ({
-    x: jellyStart.x + side * 12 + (options.seed % 13) - 6,
-    y: jellyStart.y + (i - 1) * 14, laneY: jellyStart.y + (i - 1) * 14, penned: false,
+  const lanes = chart.includes('migration') ? [-2, -1, 0, 1, 2] : [-1, 0, 1]
+  const school = jellyStart ? lanes.map((side) => ({
+    x: jellyStart.x + side * (lanes.length === 5 ? 6 : 12) + (options.seed % 13) - 6,
+    y: jellyStart.y + side * (lanes.length === 5 ? 7 : 14), laneY: jellyStart.y + side * (lanes.length === 5 ? 7 : 14), penned: false,
   })) : []
   const eligible = (id: ExpeditionTarget) => required.includes(id) && !banked.includes(id) &&
     !(id === 'salt-witness' && (bargain === 'free' || bargain === 'trade'))
   function emit(type: EventName, id = contact) {
     events.push(id ? { tick, type, targetId: id } : { tick, type })
+  }
+  function nearExit() {
+    return Boolean(passage && phase === 'steering' && distance(tip(),passage) <= 42 && visible(tip(),passage,0))
   }
   function finish(outcome: 'aborted' | 'broken') {
     phase = outcome
@@ -141,13 +167,14 @@ export function createExpeditionRun(options: ExpeditionOptions) {
     if (school.every(j => j.penned)) emit('school-penned', 'bell-jellies')
   }
   function creatures() {
-    return region.targets.filter(t => eligible(t.id)).map(t => {
+    return region.targets.filter(t => eligible(t.id)).map(original => {
+      const t = hunt?.stage === 'hunt' && quarry?.target === original.id ? {...original,name:quarry.name,radius:original.radius*1.08} : original
       if (t.id === contact) return { ...t, ...tip() }
       if (t.id === 'bell-jellies') return {
         ...t,
         x: school.reduce((sum, j) => sum + j.x, 0) / school.length, y: school.reduce((sum, j) => sum + j.y, 0) / school.length
       }
-      return { ...t }
+      return chart.includes('titanic') && ['mawspawn', 'ossuary-saint', 'hollow-leviathan'].includes(t.id) ? { ...t, radius: t.radius * 1.2 } : { ...t }
     })
   }
   function swim(load = false) {
@@ -160,6 +187,10 @@ export function createExpeditionRun(options: ExpeditionOptions) {
     if (!mooringOpen && distance(tip(), region.mooring) <= region.mooring.radius) { mooringOpen = true; emit('mooring-reached') }
     herd()
     for (const creature of creatures()) {
+      if (!fieldNote && hunt && hunt.stage !== 'hunt' && quarry?.target === creature.id && distance(tip(),creature) < (kit?.lens ? 120 : 90) && visible(tip(),creature,0)) {
+        fieldNote = true
+        emit('field-note', creature.id)
+      }
       if (creature.id === 'bell-jellies' && !school.every(j => j.penned)) continue
       const near = closest(from, tip(), creature)
       if (distance(near, creature) > creature.radius + hookRadius || !visible(near, creature, 0)) continue
@@ -173,10 +204,19 @@ export function createExpeditionRun(options: ExpeditionOptions) {
   const isCargo = () => contact === 'reliquary' || contact === 'cursed-reliquary'
   const cursedFlare = () => contact === 'cursed-reliquary' && (tick - latchTick) % 180 >= 115
   function latch(id: ExpeditionTarget) {
+    vented = false
     contact = id
     phase = 'latched'
     tension = 0
     resistance = isBoss() ? 100 : 0
+    if (id === 'ossuary-saint' && hasRule(4)) integrity = Math.min(100,integrity + 15)
+    if (isCargo() && chart.includes('hoard')) resistance = 30
+    cargoIntegrity = 100
+    scraping = false
+    addCount = 0
+    bossPhase = 1
+    broodSpawned = false
+    lungeAt = stunUntil = nextLunge = 0
     latchLength = route.length
     latchTick = tick
     resetBody()
@@ -224,12 +264,26 @@ export function createExpeditionRun(options: ExpeditionOptions) {
     else return
     cooldownUntil = tick + Math.max(30, 210 - rig.utilityCooldownReduction)
   }
+  function fieldEligible() {
+    return Boolean(second && contact && (phase === 'latched' || phase === 'reeling') && tick >= secondReady &&
+      !(kit?.tool === 'lung' && vented) && (tension > 0 || (second.damage > 0 && resistance > 0)))
+  }
+  function useFieldTool() {
+    if (!second || !fieldEligible()) return
+    tension = Math.max(0,tension - second.relief)
+    resistance = Math.max(0,resistance - second.damage)
+    secondReady = tick + second.cooldown
+    if (kit?.tool === 'lung') vented = true
+    emit('field-utility')
+  }
   function fightBoss(held: boolean) {
     const leviathan = contact === 'hollow-leviathan'
     if (contact === 'ossuary-saint' && tick === priedUntil) emit('armor-restored')
     if (held && (contact !== 'ossuary-saint' || armorState()?.open)) {
-      const exposed = tick < stunUntil ? 2.8 : 1
-      resistance = Math.max(0, resistance - rig.hookPower * .08 * exposed * seconds)
+      const heavy = hasRule(1) ? 1.35 : 1
+      const overload = hasRule(2) && tension > rig.safeTension ? 1.4 : 1
+      const exposed = (tick < stunUntil ? 2.8 : 1) * heavy * overload
+      resistance = Math.max(0, resistance - rig.hookPower * (chart.includes('titanic') ? .064 : .08) * exposed * seconds)
     }
     const nextPhase = resistance <= 30 ? 3 : resistance <= (leviathan ? 70 : 55) ? 2 : 1
     if (nextPhase !== bossPhase) {
@@ -254,11 +308,18 @@ export function createExpeditionRun(options: ExpeditionOptions) {
   }
   function pull() {
     const held = phase === 'reeling', boss = isBoss(), cargo = isCargo()
+    const releaseBonus = !held && lungeAt && hasRule(16) ? 30 : 0
     if (boss) fightBoss(held)
+    if (chart.includes('restless') && held && (tick - latchTick) % 180 === 179) {
+      tension = Math.min(100, tension + 30)
+      integrity = Math.max(0, integrity - 5)
+    }
+    if (held && cargo && chart.includes('hoard')) resistance = Math.max(0, resistance - rig.hookPower * seconds)
+    if (held && cargo && chart.includes('brittle') && tension > 48) cargoIntegrity = Math.max(0, cargoIntegrity - 10 * seconds)
     if (held) {
       const extraLoad = cursedFlare() ? 3.5 : boss ? 1.25 : .65
       tension = Math.min(100, tension + (rig.tensionLoad * extraLoad + addCount * 3) * seconds)
-      const payout = boss ? Math.max(0, route.length - latchLength * resistance / 100) : route.length
+      const payout = cargo && resistance > 0 ? 0 : boss ? Math.max(0, route.length - latchLength * resistance / 100) : route.length
       const next = retractRoute(route, Math.min(payout, rig.reelSpeed * seconds * (boss ? .7 : 1)))
       if (cargo && !visible(tip(), next.points.at(-1)!, 14)) {
         if (!scraping) emit('cargo-scraped')
@@ -270,13 +331,20 @@ export function createExpeditionRun(options: ExpeditionOptions) {
       }
       integrity = Math.max(0, integrity - Math.max(0, tension - rig.safeTension) * rig.wearCoefficient * seconds)
     } else {
-      tension = Math.max(0, tension - (rig.reliefRate + (boss ? rig.bossReliefBonus : 0)) * seconds)
+      tension = Math.max(0, tension - (rig.reliefRate + releaseBonus + (boss ? rig.bossReliefBonus : 0)) * seconds)
       if (cargo && (steer.x || steer.y)) { swim(true); scraping = false }
+    }
+    if (!integrity && hasRule(8) && !anchorSpent) {
+      anchorSpent = true
+      integrity = 1
+      tension = 0
     }
     if (!integrity || !cargoIntegrity) finish('broken')
     else if (held && route.length === 0 && resistance === 0) bankCatch()
   }
   function cue() {
+    if (phase === 'crossed') return 'Crossed the passage into the next depth.'
+    if (nearExit()) return options.exitOpen ? 'The stair is open. Cross to the next depth or return to your haul.' : 'The lower stair is sealed until the chamber’s guardian is banked.'
     if (phase === 'hauled' && !contact && bargain === 'free') return 'The Witness swims free. Ree will hear its account.'
     if (phase === 'hauled' && !contact && bargain === 'trade') return 'The Witness has left its salt in trade.'
     if (terminal(phase)) return phase === 'hauled' ? 'Order banked.' : phase === 'aborted' ? 'Returned to the checkpoint.' : 'The haul was lost.'
@@ -292,12 +360,15 @@ export function createExpeditionRun(options: ExpeditionOptions) {
     }
     if (contact === 'salt-witness') return bargain ? 'Reel the Witness home.' :
       '“Will you loosen the hook?” Free the Witness, trade for salt, or haul it home.'
+    if (chart.includes('restless') && (tick - latchTick) % 180 >= 144) return 'Surge rising. Ease the chain before the crest.'
+    if (isCargo() && resistance > 0) return 'Plated hoard. Reel until the locks give.'
+    if (isCargo() && chart.includes('brittle') && tension > 40) return 'Brittle cargo. Ease the chain below 48% tension.'
     if (cursedFlare() && !scraping) return 'The curse flares. Ease the chain until its light fades.'
     if (isCargo()) return scraping ? 'Cargo scraping! Release and steer away from the rock, then reel.' :
       'Carry the reliquary home. Release to steer the load around tight corners.'
     if (contact === 'bell-jellies') return 'Reel the penned school back to your anchor.'
     if (lungeAt) return 'Lunge! Release the reel before the strike, or interrupt with a Storm Core.'
-    if (tick < stunUntil) return 'Mantle exposed. Reel while the Mawspawn is stunned.'
+    if (tick < stunUntil) return 'Mantle exposed. Reel during the stun.'
     if (addCount) return 'Brood on the chain. Ease below 55 tension and use the utility to clear them.'
     if (contact === 'ossuary-saint') return armorState()?.open ?
       'The shell is open. Pull on the mantle, or pry to hold it open longer.' : 'Armor renewed. Ease the chain until the plates turn.'
@@ -310,10 +381,17 @@ export function createExpeditionRun(options: ExpeditionOptions) {
     const inputs = byTick.get(tick) ?? []
     byTick.delete(tick)
     if (inputs.some(cmd => cmd.type === 'abort')) { finish('aborted'); return }
+    if (inputs.some(cmd=>cmd.type === 'cross-passage') && options.exitOpen && nearExit()) {
+      phase = 'crossed'
+      emit('passage-crossed')
+      physics.dispose()
+      return
+    }
     for (const cmd of inputs) {
       if (cmd.type === 'dock') dock()
       if (cmd.type === 'continue' && phase === 'banked') { contact = null; phase = 'steering'; tension = resistance = 0; resetBody() }
       if (cmd.type === 'utility') utility()
+      if (cmd.type === 'utility-two') useFieldTool()
       if (cmd.type === 'pry') pry()
       if (cmd.type === 'free' || cmd.type === 'trade' || cmd.type === 'haul') settleWitness(cmd.type)
       if (cmd.type === 'steer') steer = { x: cmd.x, y: cmd.y }
@@ -340,6 +418,9 @@ export function createExpeditionRun(options: ExpeditionOptions) {
       tick, phase, hook: copy(tip()), route: route.points.map(copy), length: route.length, reach: rig.reach, integrity,
       targets: creatures(), school: eligible('bell-jellies') && !contact ? school.map(copy) : [], adds,
       mooringOpen, bank, banked: [...banked], contact, tension, resistance, cargoIntegrity, cue: cue(),
+      ...(passage && {exit:{...passage,open:Boolean(options.exitOpen),nearby:nearExit()}}),
+      ...(hunt && quarry && {quarry:{name:quarry.name,stage:hunt.stage,observed:fieldNote,target:quarry.target}}),
+      ...(second && {second:{name:second.name,eligible:fieldEligible(),cooldownTicks:Math.max(0,secondReady-tick)}}),
       ...(bargain || contact === 'salt-witness' ? { bargain: bargain ?? 'offered' } : {}),
       ...(armorState() && { armor: armorState() }), ...(isBoss() && { bossPhase }),
     }

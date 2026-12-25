@@ -3,6 +3,7 @@ import { createProfileStore } from './profile-store.js'
 
 export function mountSaveFiles(host: HTMLElement, store: ReturnType<typeof createProfileStore>, loaded: () => void) {
   host.innerHTML = `<summary>Save files</summary><button type="button" data-export>Export save</button>
+    <button type="button" data-original>Export pre-import backup</button>
     <label>Import a save <input type="file" accept=".json,application/json" data-import></label>
     <p role="status" data-status></p><div data-confirmation hidden>
     <button type="button" data-apply>Replace local progress</button><button type="button" data-cancel>Cancel</button></div>`
@@ -11,18 +12,20 @@ export function mountSaveFiles(host: HTMLElement, store: ReturnType<typeof creat
   const download = find<HTMLButtonElement>('export')
   let staged: Profile | undefined, revision: number | undefined, locked = false
   function reset() { staged = undefined; file.value = ''; confirmation.hidden = true }
-  download.onclick = async () => {
+  async function exportSave(previous: boolean) {
     try {
-      const saved = await store.exportFile()
+      const saved = previous ? await store.beforeImport() : await store.exportFile()
       const url = URL.createObjectURL(new Blob([JSON.stringify(saved, null, 2)], { type: 'application/json' }))
       const link = document.createElement('a')
       link.href = url
-      link.download = 'gravehook-save.json'
+      link.download = previous ? 'gravehook-before-import.json' : 'gravehook-save.json'
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 2000)
       status.textContent = 'Save exported.'
     } catch (error) { status.textContent = String(error) }
   }
+  download.onclick = () => exportSave(false)
+  find('original').onclick = () => exportSave(true)
   file.onchange = async () => {
     const selected = file.files?.[0]
     if (!selected) return

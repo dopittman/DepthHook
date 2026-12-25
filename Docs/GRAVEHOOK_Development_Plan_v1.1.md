@@ -476,3 +476,30 @@ The initial local desktop candidate is a macOS WebKit host. It serves bundled fi
 The Hollow Depths add fragile cargo, herding and the Abyssal Mawspawn. The Ossuary adds a speaking Witness, cursed cargo and the armored Saint. Banking the Saint opens the Veil and its three-phase Leviathan. Returning to a landing resumes the last banked state. The Witness can be freed for town favor, traded for salt, or hauled for pearls. Each disposition is exclusive and survives reload. The first regional workshop item is the Maw Spring, available as a Mawspawn drop or for 12 tokens. The primary owns campaign integration and save compatibility. Regional browser input and the connected campaign journey are undergoing verification.
 
 The offline macOS candidate started its packaged Phaser scene and saved to persistent IndexedDB. Two native runs across a rebuild advanced the same isolated checkpoint from revision 0 to 2. The web save-file gate covers export, preview, replacement, cancellation and a concurrent change. Native file panels compile. Interactive native file-panel, hardware and commercial release checks remain open. The development gate for the campaign currently uses deterministic replay, not external player observations.
+
+### P4 production estimate and postponed observations
+
+The first art batch placed three generated assets in the running slice in minutes. The production record includes elapsed generation and integration times. Human review, asset revisions and multi-device acceptance are still unmeasured. The Hollow batch required separate iteration on school herding, fragile cargo and safe-bank reloads. The first route suitable for keyboard did not initially survive touch and a checkpoint write. Later cost estimates therefore include input and replay verification.
+
+| Work unit | Low hours | Planning hours | High hours |
+|---|---:|---:|---:|
+| Existing creature family variant and its source | 1 | 3 | 8 |
+| New encounter type including counterplay and replay | 4 | 10 | 24 |
+| Boss phases, adds and clear rewards | 6 | 16 | 36 |
+| Named chase or rescued person and service | 2 | 5 | 12 |
+| Rig overlay or legible state pose | 1 | 3 | 8 |
+| Item effect, unlock and receipt validation | 1 | 3 | 8 |
+| Region art kit and room landmarks | 4 | 12 | 28 |
+| Connected cavern links and seed sweep | 2 | 6 | 16 |
+| Screen, keyboard focus and portrait input | 2 | 6 | 16 |
+| Platform installation, upgrade and recovery pass | 4 | 12 | 32 |
+
+These are planning estimates for developer time. For a comparable region with two variants, one encounter, one boss, one person, two overlays, three item effects, one kit, two cavern passes and two screens, the subtotal is 31 / 88 / 220 hours before integration, marketing, support and platform testing. Reserve a further 25% for cross-region regressions. Dividing the resulting hours by the developer’s available hours per week gives elapsed weeks. Capacity, commercial budget and release OS remain open. P4.1 and P4.2 will use the existing observer sheet and the frozen build ID after development.
+
+### Campaign inventory and endgame evidence
+
+Regional routes extend the Verge through Hollow Depths, the Ossuary and the Veil. A physical bank awards a reusable fitting from its source. A free or traded Witness cannot award a hauled fitting. The catalog adds 14 regional bases and 30 affixes to the original 12 bases and 12 affixes. There are 15 frontier boss patterns, five Verge uniques and the Maw Spring. The six passive branches contain 60 nodes. The developer owns final feel and session-length assessment.
+
+The automated journeys played Carry, Herd, tradable Witness, armored Saint and the three-phase Leviathan on keyboard and portrait touch. Recorded terminal states and event lists reproduced at 30 and 60 fps. The chart charges on entry, checks modifier eligibility, and opens combinations after three modified clears. The mastered queue physically steers and reels on known routes. The offline ledger caps elapsed work, requires a measured rate, and settles payout once. The workshop tests reopened a modified chart and rejected a second stale claim.
+
+The real-time economy sample uses a fixed manual or conservative haul policy. Regional boss cohorts cleared eight of eight seeds for each departure. Mean times from entry versus Bell were 92.3 / 90.4 seconds for Mawspawn, 114.5 / 111.2 for the Saint and 85.9 / 82.8 for the Leviathan. In 512 Chain-Eater cohorts the median wait for the pinned Weight of Sins was 32 boss clears, the 90th percentile was 104, and choosing it cost 15 tokens. These simulation results provide a baseline for later tuning. They do not establish human progression duration.

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { diveDriver } from './dive-driver.mjs';
@@ -9,7 +10,9 @@ let browser;
 try {
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
   for (const [preset, touch] of [['titan', false], ['storm', true], ['thousand', true]]) {
+    const mediaDir=process.env.GRAVEHOOK_MEDIA_DIR;
     const page = await browser.newPage({
+      ...(mediaDir && {recordVideo:{dir:mediaDir}}),
       viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 800 }, hasTouch: touch,
     });
     page.setDefaultTimeout(7500);
@@ -98,7 +101,9 @@ try {
     }
     assert.deepEqual(errors, []);
     console.log(preset + ' · ' + event + ' · ' + trace.snapshot.contact.targetId + ' banked at tick ' + trace.endTick + ' · 30/60 fps agree');
+    const video = page.video();
     await page.close();
+    if (mediaDir && video) { await video.saveAs(path.join(mediaDir,preset+'.webm')); await video.delete(); }
   }
 } finally {
   await browser?.close();

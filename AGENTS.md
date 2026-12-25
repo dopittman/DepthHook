@@ -41,3 +41,7 @@ The P1.1 reel recording is `verge-first-reel`. Use Replay reel or hold the reel 
 The P1 practice gate also drives Chain-Eater through break and haul, checks Shardback armor and compares exported traces to headless playback. `npm run check` includes this gate. Set `GRAVEHOOK_TRACE_DIR` to keep its JSON downloads. For a same-Wi-Fi phone session, set `GRAVEHOOK_HOST` to the Mac's Wi-Fi IP before starting the server. The development plan records the human P1.4 gate.
 
 P2.1 runs at `/?mode=contract` and shares the existing shaft and controls. Contract saves are local to the current browser origin. `npm run check` includes the real IndexedDB recovery and end-to-end contract gates, using isolated browser contexts.
+
+## Campaign candidate
+
+Use `npm run economy` for reproducible seeded cohorts. `npm run check` now also runs the workshop, field kit, regional campaign, endgame and short-demo gates. Run `node scripts/current-trial.mjs` for the isolated current experiment and `node scripts/performance-check.mjs` for the desktop/portrait budget. Use `npm run package:mac` for the offline WKWebView host and per-build archive. The demo is at `/demo.html` and uses its own save. Current build and recovery instructions are in `Docs/Release_candidate.md`. Physical playtest and tuning are deferred by the developer.

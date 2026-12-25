@@ -1,3 +1,4 @@
+import { choosePhaserRenderer } from './phaser-backend.js'
 import { whiteEel } from './chase-items.js'
 import { oddaRubble } from './town.js'
 import type PhaserAPI from 'phaser'
@@ -36,10 +37,11 @@ function makeLanternLight(scene: PhaserAPI.Scene) {
   scene.textures.addCanvas('lantern-falloff', canvas)
   const glow = scene.add.image(0, 0, 'lantern-falloff')
   const dark = scene.add.graphics()
-  return (hook: Point, radius?: number) => {
+  return (hook: Point, radius?: number, lamp?: DiveSnapshot['lamp']) => {
     dark.clear()
     glow.setVisible(radius !== undefined)
     if (radius === undefined) return
+    glow.setTint(lamp === 'brine' ? 0x91e7d5 : lamp === 'choir' ? 0xefc3e0 : lamp === 'wake' ? 0xb4d8ff : 0xffffff)
     glow.setPosition(hook.x, hook.y).setDisplaySize(radius * 2, radius * 2)
     const x = hook.x - radius, y = hook.y - radius, right = hook.x + radius, bottom = hook.y + radius
     dark.fillStyle(0x071013, .86)
@@ -263,7 +265,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               else drawPassage(passage, lastPassage)
             }
             drawCurrents(currents, origin, w, h, state.tick, reduced, layoutSeed, grateOpen)
-            drawLight(focus, state.lantern?.radius)
+            drawLight(focus, state.lantern?.radius, state.lamp)
             landing.clear()
             landingLabel.setVisible(Boolean(state.mooring))
             if (state.mooring) {
@@ -336,7 +338,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
       }
     }
     new Phaser.Game({
-      parent: host, type: Phaser.AUTO, width: 360, height: 480, scene: Cavern,
+      parent: host, type: choosePhaserRenderer(Phaser), width: 360, height: 480, scene: Cavern,
       input: { keyboard: false, mouse: false, touch: false, gamepad: false },
       audio: { noAudio: true }, backgroundColor: '#182929', banner: false
     })

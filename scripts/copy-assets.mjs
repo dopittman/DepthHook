@@ -8,6 +8,7 @@ for (const asset of ['breach.mp3', 'town-winch.webp', 'verge-wisp.webp', 'brass-
   await copyFile(asset, `dist/${asset}`);
 }
 await copyFile('dive.html', 'dist/index.html');
+await copyFile('dive.html', 'dist/demo.html');
 await copyFile('node_modules/pixi.js/dist/pixi.min.js', 'dist/pixi-vendor.js');
 await copyFile('node_modules/phaser/dist/phaser.min.js', 'dist/phaser-vendor.js');
 await copyFile('node_modules/@dimforge/rapier2d-compat/dist/rapier.mjs', 'dist/rapier-vendor.js');
@@ -20,7 +21,7 @@ const files = (await readdir('dist')).filter(name => /[.](html|js|css|svg|webp|m
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const entries = await Promise.all(files.map(async file => ({ file, sha256: hash(await readFile('dist/' + file)) })));
 const build = version + '-' + hash(JSON.stringify(entries)).slice(0, 12);
-for (const name of ['dive.html', 'index.html']) {
+for (const name of ['dive.html', 'index.html', 'demo.html']) {
   const path = 'dist/' + name;
   const html = (await readFile(path, 'utf8')).replace('data-build-id>development build', 'data-build-id>' + build);
   await writeFile(path, html);
