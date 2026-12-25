@@ -174,3 +174,40 @@ test('a mastered armor salvage line requires the appropriate fitted hook and ban
   assert.equal(r.result.outcome, 'hauled')
   assert.equal(mooringEarnings(r.profile).materials['Shardback plate'], 2)
 })
+test('both frontier departure paths freeze a running watch in the departure transaction', () => {
+  let p = beginSurvey(oneMeasured(), 84)
+  p = endSurvey(settleSurvey(p, p.survey.attemptId, 'hauled', 'chain-eater', 85))
+  const active = startMooringJob(p, 'offline', 'wisp', limits, start + 60000)
+  const job = lastMooringJob(active)
+  const originalClock = Date.now
+  Date.now = () => job.started + 1201000
+  try {
+    for (const next of [beginSurvey(active, 85), startExpedition(active, 'carry', 86)]) {
+      const stopped = lastMooringJob(next)
+      assert.deepEqual(stopped.stopped, { reason: 'frontier departure', at: Date.now() })
+      assert.equal(offlineEstimate(stopped, Date.now() + eightHours).captures, 2)
+      assert.deepEqual(decodeProfile(structuredClone(next)), next)
+    }
+  } finally { Date.now = originalClock }
+})
+
+test('offline rate and unlock text use the measured rig and the full XP ledger', async () => {
+  const { nextUnlock } = await import('../dist/field-guide.js')
+  const { buildPresets } = await import('../dist/build-gear.js')
+  let p=mastered()
+  for (const [i,ticks] of [900,10800].entries()) {
+    p={...p,buildLoadout:buildPresets[i].loadout}
+    p=startMooringJob(p,'queue','wisp',{...limits,count:1},start+(i+1)*600000)
+    const job=lastMooringJob(p)
+    p=settleLinePull(p,job.id,0,{ticks,outcome:'hauled'},job.started+ticks*1000/30)
+  }
+  assert.equal(nextUnlock(p).earned,56)
+  const watch=startMooringJob(p,'offline','wisp',limits,start+2000000)
+  assert.equal(lastMooringJob(watch).secondsPerCatch,1440)
+  assert.equal(lastMooringJob(watch).sampleJob,'mooring-2')
+  assert.deepEqual(decodeProfile(structuredClone(watch)),watch)
+  const historical=structuredClone(watch)
+  delete lastMooringJob(historical).sampleJob
+  lastMooringJob(historical).secondsPerCatch=780
+  assert.deepEqual(decodeProfile(historical),historical)
+})

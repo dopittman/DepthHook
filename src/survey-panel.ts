@@ -195,6 +195,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     const survey = profile?.survey
     const active = survey?.status === 'active'
     const blocked = busy || Boolean(retry)
+    refreshInput(profile, blocked)
     const rewards = profile?.rewards ?? []
     get('breach-sound-setting').hidden = !profile || view !== 'workshop'
     sound.checked = profile?.settings.sound ?? false
@@ -223,7 +224,6 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     }
     refreshKit(profile, blocked, view)
     refreshOfferings(profile, blocked, view)
-    refreshInput(profile, blocked)
     refreshTown(profile, blocked, view)
     refreshGuide(profile, blocked, view)
     panel.dataset.view = view
@@ -471,6 +471,11 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     void save({ ...profile, settings: { ...profile.settings, toggle: toggle.checked } }, refresh)
   })
   get('survey-search').oninput = refreshInventory
+  get<HTMLInputElement>('dive-motion').addEventListener('change',event => {
+    if (!profile || busy || retry) return
+    const motion = (event.target as HTMLInputElement).checked ? 'reduce' : 'full'
+    void save({...profile,settings:{...profile.settings,motion}},refresh)
+  })
   filter.onchange = refreshInventory
   get('survey-description').ondragstart = event => event.dataTransfer?.setData('application/x-gravehook-item', selection)
   itemSelect.onchange = () => { selection = itemSelect.value; refreshInventory() }

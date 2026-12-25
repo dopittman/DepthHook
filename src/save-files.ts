@@ -11,7 +11,8 @@ export function mountSaveFiles(host: HTMLElement, store: ReturnType<typeof creat
   const status = find('status'), confirmation = find('confirmation'), file = find<HTMLInputElement>('import')
   const download = find<HTMLButtonElement>('export')
   let staged: Profile | undefined, revision: number | undefined, locked = false
-  function reset() { staged = undefined; file.value = ''; confirmation.hidden = true }
+  let selection = 0
+  function reset() { selection++; staged = undefined; file.value = ''; confirmation.hidden = true }
   async function exportSave(previous: boolean) {
     try {
       const saved = previous ? await store.beforeImport() : await store.exportFile()
@@ -28,15 +29,20 @@ export function mountSaveFiles(host: HTMLElement, store: ReturnType<typeof creat
   find('original').onclick = () => exportSave(true)
   file.onchange = async () => {
     const selected = file.files?.[0]
+    const request = ++selection
+    staged = undefined
+    confirmation.hidden = true
     if (!selected) return
     try {
       const contents: unknown = JSON.parse(await selected.text())
       const candidate = decodeProfile(contents)
-      revision = await store.currentRevision()
+      const loadedRevision = await store.currentRevision()
+      if (selection !== request) return
+      revision = loadedRevision
       staged = candidate
       status.textContent = 'Import ' + candidate.banked.length + ' banked hauls? The current profile will be kept as a backup.'
       confirmation.hidden = false
-    } catch (error) { reset(); status.textContent = 'Import failed. ' + String(error) }
+    } catch (error) { if (selection === request) { reset(); status.textContent = 'Import failed. ' + String(error) } }
   }
   find('cancel').onclick = () => { reset(); status.textContent = 'Import cancelled.' }
   find('apply').onclick = async () => {

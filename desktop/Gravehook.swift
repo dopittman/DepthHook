@@ -72,7 +72,30 @@ final class Game: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             NSApp.terminate(nil)
         }
     }
+    @objc func goBack(_ sender: Any?) { if web.canGoBack { web.goBack() } }
+    func installMenus() {
+        let bar = NSMenu()
+        func menu(_ title: String) -> NSMenu {
+            let item = NSMenuItem()
+            item.title = title
+            bar.addItem(item)
+            let submenu = NSMenu(title: title)
+            item.submenu = submenu
+            return submenu
+        }
+        let appMenu = menu("Gravehook")
+        appMenu.addItem(withTitle: "Quit Gravehook", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = menu("Edit")
+        for (title, action, key) in [("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
+            edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+        }
+        let navigate = menu("Navigate")
+        let back = navigate.addItem(withTitle: "Back to Previous Page", action: #selector(goBack(_:)), keyEquivalent: "[")
+        back.target = self
+        NSApp.mainMenu = bar
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if !checking { installMenus() }
         let config = WKWebViewConfiguration()
         if checking { config.websiteDataStore = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "A0E444FF-B5AD-4805-9CD0-A18D34874F9B")!) }
         web = WKWebView(frame: .zero, configuration: config)

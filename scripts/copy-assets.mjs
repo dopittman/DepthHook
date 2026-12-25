@@ -1,4 +1,5 @@
 import { copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
+import { contentInventory } from './content-inventory.mjs';
 import { createHash } from 'node:crypto';
 import { verifyDiveRecordings } from './dive-replay.mjs';
 
@@ -17,7 +18,10 @@ await copyFile('node_modules/phaser/LICENSE.md', 'dist/phaser-LICENSE.txt');
 
 await copyFile('node_modules/pixi.js/LICENSE', 'dist/pixi-LICENSE.txt');
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
-const files = (await readdir('dist')).filter(name => /[.](html|js|css|svg|webp|mp3|txt)$/.test(name)).sort();
+await writeFile('dist/content-inventory.json', JSON.stringify(contentInventory(), null, 2));
+const compiled = new Set((await readdir('src')).filter(name=>name.endsWith('.ts')).map(name=>name.replace(/[.]ts$/,'.js')));
+const files = (await readdir('dist')).filter(name => name === 'content-inventory.json' ||
+  (name.endsWith('.js') ? compiled.has(name) || name.endsWith('-vendor.js') : /[.](html|css|svg|webp|mp3|txt)$/.test(name))).sort();
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const entries = await Promise.all(files.map(async file => ({ file, sha256: hash(await readFile('dist/' + file)) })));
 const build = version + '-' + hash(JSON.stringify(entries)).slice(0, 12);

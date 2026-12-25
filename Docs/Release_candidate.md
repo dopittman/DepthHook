@@ -17,6 +17,7 @@ Follow that line through the Verge, Hollow Depths and Ossuary to find what holds
 ## Reproducing the build
 
 - `npm test` exercises the domain, campaign, equipment and saves. `npm run check` runs the live browser journeys. `npm run check:cast` covers the historical renderer comparison.
+- `node scripts/expedition-check.mjs --journey` starts empty and banks all four bosses on one keyboard profile. Add `--portrait` for touch. The separate `--bridge` check starts with an earned Jaw and landing and verifies crossing from the Verge into the Hollow.
 - `npm run economy` compares seeded extraction routes and token acquisition. `node scripts/demo-check.mjs` exercises the demo endpoint and transfer into the full game.
 - `node scripts/capture-slice.mjs` captures a live descent, bank and upgrade, three screenshots and a replay trace under `packages/media/`. Set `GRAVEHOOK_MEDIA_DIR=packages/media` when running `node scripts/build-check.mjs` to capture the three rig demonstrations.
 - The shipped manifest contains the content-derived build ID, per-file digest and save schema. The native bundle includes the same ID. The isolated macOS startup test uses `packages/Gravehook.app/Contents/MacOS/Gravehook --host-check`.
@@ -33,3 +34,9 @@ The developer owns the Steamworks account, app credit and publication decision. 
 The macOS packager retains a ZIP per content and native host revision in `packages/`. Preserve the candidate ZIP and export a save before an update. For a failed upgrade, first export the raw recovery copies if the workshop reports an unreadable profile. Use **Export pre-import backup** to retrieve the copy kept before a confirmed import. Restore that JSON through the preview and confirmation flow. Older database clients refuse newer stores.
 
 The four capsule layouts reuse the original town painting and game title. Rebuild them with `node scripts/store-capsules.mjs`. Draft header, small, main and vertical PNGs are under `packages/media/`. [Valve’s store asset specifications](https://partner.steamgames.com/doc/store/assets/standard)
+
+The build includes `content-inventory.json` with stable item IDs, source bosses, slot effects, affix ranges, passives, named quarries, sets and map gates. Gameplay owns encounter and item rules. UI owns the workshop and chart presentations. The primary owns the ledger, integration gate and versioned package. Use `node scripts/cut-trailer.mjs` after recording all four gameplay clips to prepare the silent 1280×720 gameplay trailer.
+
+## Local candidate files
+
+Build `0.1.0-7372e2138970` targets Apple Silicon Macs running macOS 14 or later. The archive passed local signature verification, offline startup, checkpoint persistence and native JSON export after a clean extraction. [macOS archive](../packages/Gravehook-0.1.0-7372e2138970-mac-arm64-0254343c37.zip) · [Gameplay trailer](../packages/media/gravehook-gameplay.mp4)

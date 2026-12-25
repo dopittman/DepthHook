@@ -156,3 +156,17 @@ input { accent-color:var(--brass); width:19px; height:19px }
   .mirror-controls #hollow-dive .hollow-controls { direction: rtl; }
   .mirror-controls .controls button, .mirror-controls #hollow-dive button { direction: ltr; }
 }
+fieldset, details, .survey-bench > *, .settings label {
+  min-inline-size: 0;
+}
+.settings select, .settings input, #town-choice select {
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+#town-choice label, .settings label {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse), (max-width: 680px) {
+  summary, #survey-panel summary { min-block-size: 44px; box-sizing: border-box; }
+}

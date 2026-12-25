@@ -1,4 +1,4 @@
-import { quarries, validKit, fieldAction, fieldRegion, type RegionalKitLoadout } from './field-kit.js'
+import { quarries, validKit, fieldAction, fieldRegion, type RegionalKitLoadout, type QuarryId } from './field-kit.js'
 import { allOrders, expeditionComplete, regionForOrder, type BargainChoice, type ExpeditionBank, type ExpeditionOrder, type ExpeditionTarget, type RegionTarget } from './campaign-content.js'
 import { checkChart, type ChartModifier } from './chart-rules.js'
 import { moveWithinWalls, tileSegmentClear } from './cavern.js'
@@ -47,7 +47,7 @@ export interface ExpeditionSnapshot {
   bargain?: BargainChoice | 'offered'
   armor?: { open: boolean, ticks: number, eligible: boolean }
   exit?: Point & {open:boolean,nearby:boolean,destination:'ossuary-carry'|'veil-leviathan'}
-  quarry?: {name:string, stage:string, observed:boolean, target:ExpeditionTarget}
+  quarry?: {id:QuarryId, name:string, stage:string, observed:boolean, target:ExpeditionTarget}
   second?: {name:string,eligible:boolean,cooldownTicks:number}
   bossPhase?: 1 | 2 | 3
   cargoIntegrity: number
@@ -419,7 +419,7 @@ export function createExpeditionRun(options: ExpeditionOptions) {
       targets: creatures(), school: eligible('bell-jellies') && !contact ? school.map(copy) : [], adds,
       mooringOpen, bank, banked: [...banked], contact, tension, resistance, cargoIntegrity, cue: cue(),
       ...(passage && {exit:{...passage,open:Boolean(options.exitOpen),nearby:nearExit()}}),
-      ...(hunt && quarry && {quarry:{name:quarry.name,stage:hunt.stage,observed:fieldNote,target:quarry.target}}),
+      ...(hunt && quarry && {quarry:{id:hunt.id,name:quarry.name,stage:hunt.stage,observed:fieldNote,target:quarry.target}}),
       ...(second && {second:{name:second.name,eligible:fieldEligible(),cooldownTicks:Math.max(0,secondReady-tick)}}),
       ...(bargain || contact === 'salt-witness' ? { bargain: bargain ?? 'offered' } : {}),
       ...(armorState() && { armor: armorState() }), ...(isBoss() && { bossPhase }),

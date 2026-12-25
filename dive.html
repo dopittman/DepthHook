@@ -87,7 +87,7 @@
       <section class="rig" aria-label="Dive controls">
         <div class="instrument">
           <div class="readout"><h2>The Fractured Verge</h2><span id="dive-depth">0.0 m</span></div>
-          <div id="dive-stage" tabindex="0" role="group" aria-label="Cavern. Drag or use arrow keys to steer. After latching, lift and hold again to reel."><div id="survey-ride" hidden role="status">Diving Bell <span>Descending to Fork Landing</span></div></div>
+          <div id="dive-stage" tabindex="0" role="group" aria-label="Cavern steering and reeling"><div id="survey-ride" hidden role="status">Diving Bell <span>Descending to Fork Landing</span></div></div>
           <div class="status"><span id="dive-home">At winch</span><span role="status" id="dive-phase">Loading cavern…</span></div>
         </div>
         <dl class="gauges">
@@ -103,12 +103,12 @@
           <button id="dive-hollow-entry" hidden>Descend into the Hollow Depths</button>
           <button id="dive-jaw" hidden>Use Eater’s Jaw</button>
           <button id="dive-rescue" hidden>Lift the rubble for Odda</button>
-          <button id="dive-lantern" aria-keyshortcuts="L" disabled>Dim lantern</button>
+          <button id="dive-lantern" disabled>Dim lantern</button>
         </div>
         <p class="resource-warning" id="dive-warning" role="status" aria-atomic="true"></p>
         <div class="controls"><button id="dive-reel" class="primary" disabled>Hold to reel</button><button id="dive-release" disabled>Let go</button><button id="dive-pause" disabled>Pause</button></div>
         <div id="dive-assist-panel" hidden><button id="dive-assist" aria-pressed="false">Assist haul</button> <span id="dive-assist-status" role="status"></span></div>
-        <div id="dive-power" hidden><button id="dive-utility" aria-keyshortcuts="1"></button><button id="dive-utility-two" type="button" hidden>Second utility</button><span id="dive-utility-state" role="status"></span></div>
+        <div id="dive-power" hidden><button id="dive-utility"></button><button id="dive-utility-two" type="button" hidden>Second utility</button><span id="dive-utility-state" role="status"></span></div>
         <button id="dive-skip-ride" hidden>Skip Bell ride</button>
         <p class="notice" id="dive-hint" role="status">Opening the winch…</p>
         <div id="dive-landing" hidden><p id="dive-mooring"></p><button id="dive-dock" hidden>Dock at Fork Landing</button>
@@ -138,9 +138,9 @@
           <p id="dive-fit-hint">Fit parts at the winch between dives.</p>
         </details>
         <details class="settings"><summary>Controls &amp; settings</summary>
-          <p>Drag toward a creature or steer with the arrow keys. Once latched, lift and press again to pull. Slide sideways while pulling to swing, or use ← and → with Space. Release to ease tension.</p>
-          <p>Space reels, M opens the chart, and Esc pauses.</p>
-          <p id="dive-lantern-help" hidden>L dims or brightens the lantern. Dim light lasts longer and attracts the Ember Wisp, but shortens bite warnings. Fork Landing can repair the chain and refill the lantern once per survey.</p>
+          <p id="dive-controls-help">Drag to steer. After latching, lift and press again to pull. Release to ease tension.</p>
+          <p id="dive-keys-help"></p>
+          <p id="dive-lantern-help" hidden>Dim light lasts longer and attracts the Ember Wisp, but shortens bite warnings. Fork Landing can repair the chain and refill the lantern once per survey.</p>
           <label><input type="checkbox" id="dive-toggle"> Tap to start or stop reeling</label>
           <label><input type="checkbox" id="dive-motion"> Reduce camera movement</label>
         </details>

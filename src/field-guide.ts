@@ -1,7 +1,8 @@
+import { controlHints } from './control-hints.js'
 import { surveyUniques } from './build-gear.js'
 import type { Profile } from './contract.js'
 import type { DiveSnapshot } from './dive.js'
-import { passiveBudget } from './passives.js'
+import { passiveBudget, haulerXP, frontierStudy } from './passives.js'
 import { hunts } from './practice.js'
 import { inventoryItems, tokenBalance, uniquePrice } from './token-exchange.js'
 import { orderUnlocked } from './verge-orders.js'
@@ -53,8 +54,8 @@ export function openingDives(profile: Profile) {
 }
 
 const lessons = [
-  { title: 'Find the Drift Wisp', text: 'Take Quick haul. Drag or use the arrows to steer down the shaft, then west at the fork. Touch the Wisp to latch.' },
-  { title: 'Bring it around the corner', text: 'Hold Reel or Space. The catch follows your chain back around the rock. Swing sideways if the load scrapes.' },
+  { title: 'Find the Drift Wisp', get text() { return 'Take Quick haul. Drag or use ' + controlHints().steer + ' to steer down the shaft, then west at the fork. Touch the Wisp to latch.' } },
+  { title: 'Bring it around the corner', get text() { return 'Hold Reel or ' + controlHints().reel + '. The catch follows your chain back around the rock. Swing sideways if the load scrapes.' } },
   { title: 'Ease the strain', text: 'Release the reel as tension rises. Pull again after it falls. Keep pulling at the winch until resistance reaches zero.' },
   { title: 'Fit the first upgrade', text: 'Your first banked catch pays a Quickspool winch. Inspect the part, compare haul speed, then equip it for the next dive.' },
   { title: 'Try a second catch', text: 'Take another Quick haul to feel the new winch, or steer down the west channel for a Gutfin. Release when its fins flare.' },
@@ -84,7 +85,7 @@ export function nessaDiveCue(state: DiveSnapshot): string | undefined {
   }
   if (state.contact?.targetId !== 'wisp' || !state.capture) return
   if (state.phase === 'latched') return state.capture.tension >= 15 ?
-    'Nessa · Let the tension fall, then reel again.' : 'Nessa · Hold Reel or Space to bring the Wisp along your chain.'
+    'Nessa · Let the tension fall, then reel again.' : 'Nessa · Hold Reel or ' + controlHints().reel + ' to bring the Wisp along your chain.'
   if (state.phase !== 'reeling') return
   if (state.capture.tension >= 40) return 'Nessa · Release the reel now to ease tension. Pull again when it falls.'
   if (state.route.length > 2) return 'Nessa · Keep pulling. The Wisp follows your line around the corner.'
@@ -99,8 +100,8 @@ export function nextUnlock(profile: Profile): Unlock | undefined {
   if (!orderUnlocked(profile, 'elite')) tracks.push({ name: 'Ember hunt', earned: 0, goal: 1, unit: 'Wisp haul', hint: 'Bank a Wisp from the upper fork.' })
   if (!orderUnlocked(profile, 'boss')) tracks.push({ name: 'Chain-Eater hunt', earned: 0, goal: 1, unit: 'boss haul', hint: 'Bank the Chain-Eater from the deep chamber.' })
   const points = passiveBudget(profile)
-  if (points < 9) {
-    const xp = profile.rewards.reduce((sum, reward) => sum + reward.xp, 0)
+  if (points < (frontierStudy(profile) ? 40 : 9)) {
+    const xp = haulerXP(profile)
     tracks.push({ name: 'Passive point ' + (points + 1), earned: xp, goal: 10 + points * 30,
       unit: 'XP', hint: 'Every banked catch pays XP.' })
   }

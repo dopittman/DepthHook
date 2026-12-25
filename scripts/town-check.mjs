@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { oddaRubble } from '../dist/town.js'
 import { diveDriver } from './dive-driver.mjs'
 import { replayDive } from './dive-replay.mjs'
 import { serve } from './serve.mjs'
@@ -33,11 +34,18 @@ try {
     await press('survey-action')
     await waitLive()
 
-    await steerTo({ x:408, y:552 }, s => s.rescue?.nearby)
     assert.ok(!(await saved()).town.rescuedOn)
+    // Aim at the center so the hook stays in range while it coasts to a stop.
+    await steerTo(oddaRubble, s => s.rescue?.nearby && Math.hypot(s.hook.x - oddaRubble.x, s.hook.y - oddaRubble.y) < oddaRubble.radius / 2)
+    await page.clock.runFor(150)
+    assert.ok((await state()).rescue?.nearby, 'hook settled beside Odda')
     await press('dive-rescue')
-    await page.clock.runFor(100)
-    assert.ok((await state()).rescue.carrying)
+    for (let frame = 0; frame < 30 && !(await state()).rescue?.carrying; frame++) await page.clock.runFor(40)
+    const pickup = await page.evaluate(() => window.gravehookDive.trace())
+    assert.ok(pickup.snapshot.rescue?.carrying, 'Missing rescue pickup: ' + JSON.stringify({
+      hook: pickup.snapshot.hook, tick: pickup.endTick, inputs: pickup.commands.slice(-3), events: pickup.events.slice(-3),
+    }))
+    assert.equal(pickup.events.filter(event => event.type === 'rescue-started').length, 1)
     await steerTo({ x:408, y:72 }, s => s.rescue?.arrived)
     await page.waitForFunction(async () => (await (await import('./profile-store.js')).createProfileStore().peek())?.town?.rescuedOn)
     const trace = await page.evaluate(() => window.gravehookDive.trace())

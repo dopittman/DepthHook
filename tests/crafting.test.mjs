@@ -126,3 +126,25 @@ test('sealing protects a roll and honing charges once for a permanent bounded im
   assert.equal(craftingScrap(improved),craftingScrap(funded)-4)
   assert.throws(()=>honeAffix(improved,item.id,'swift'))
 })
+
+test('opt-in salvage converts only new duplicate Common bases at the bank', async () => {
+  const {configureAutoSalvage} = await import('../dist/crafting.js')
+  let profile = configureAutoSalvage(earnSurveyGear(42),true)
+  let scrapped = false
+  for (let i=0;i<200 && !scrapped;i++){
+    const before = inventoryItems(profile), balance=craftingScrap(profile)
+    const active=beginSurvey(profile,i,undefined,'standard','town','quick')
+    const next=reload(settleSurvey(active,active.survey.attemptId,'hauled','wisp',100))
+    const item=next.rewards.at(-1).item
+    const shouldConvert = item.rarity==='Common' && before.some(old=>old.baseId===item.baseId)
+    assert.equal(inventoryItems(next).some(old=>old.id===item.id),!shouldConvert)
+    if(shouldConvert){
+      assert.equal(craftingScrap(next),balance+salvageYield(item))
+      assert.equal(settleSurvey(next,active.survey.attemptId,'hauled','wisp',100),next)
+      scrapped=true
+    }
+    profile=next
+  }
+  assert.ok(scrapped)
+  assert.equal(configureAutoSalvage(profile,false).crafting.autoCommon,undefined)
+})

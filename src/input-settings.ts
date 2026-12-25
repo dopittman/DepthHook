@@ -6,11 +6,20 @@ type Action = keyof typeof actions
 type Bindings = Partial<Record<Action,string>>
 const defaults = Object.keys(actions) as Action[]
 const choices = [...new Set([...defaults,...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(letter=>'Key'+letter),...['3','4','5','6','7','8','9','0'].map(n=>'Digit'+n)])]
-export interface InputSettings { bindings?: Bindings, mirror?: boolean, volume?: number }
+export interface InputSettings { bindings?: Bindings, mirror?: boolean, volume?: number, motion?: 'system'|'reduce'|'full' }
 let current: InputSettings = {}
 export function useInputSettings(settings:InputSettings) {
   current=settings
-  if(typeof document!=='undefined') document.body.classList.toggle('mirror-controls',Boolean(settings.mirror))
+  if(typeof document!=='undefined') {
+    document.body.classList.toggle('mirror-controls',Boolean(settings.mirror))
+    const reduced = reduceMotion()
+    document.documentElement.classList.toggle('reduced-motion',reduced)
+    const control = document.querySelector<HTMLInputElement>('#dive-motion')
+    if(control) control.checked=reduced
+  }
+}
+export function reduceMotion() {
+  return current.motion==='reduce' || (current.motion!=='full' && typeof matchMedia!=='undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches)
 }
 export function keyLabel(action:Action) {
   return (current.bindings?.[action] ?? action).replace(/^Key|^Digit/,'')
@@ -20,6 +29,7 @@ export function gameKey(physical: string) {
 }
 export const sfxVolume = () => (current.volume ?? 70) / 100
 export function validateInputSettings(settings: InputSettings) {
+  requireField(settings.motion === undefined || ['system','reduce','full'].includes(settings.motion), 'Invalid motion setting')
   requireField(settings.mirror === undefined || typeof settings.mirror === 'boolean', 'Invalid thumb layout')
   requireField(settings.volume === undefined || (Number.isInteger(settings.volume) && settings.volume >= 0 && settings.volume <= 100), 'Invalid effects volume')
   if (settings.bindings === undefined) return
@@ -38,6 +48,10 @@ export function mountInputSettings(host: HTMLElement, save: (next:InputSettings)
   volume.type='range'; volume.min='0'; volume.max='100'
   add('Mirror thumb controls',mirror)
   add('Effects volume',volume)
+  const motion = document.createElement('select')
+  motion.replaceChildren(new Option('Use device setting','system'),new Option('Reduced movement','reduce'),new Option('Full movement','full'))
+  add('Camera and water motion',motion)
+  motion.onchange=()=>save({motion:motion.value as InputSettings['motion']})
   mirror.onchange=()=>save({mirror:mirror.checked})
   volume.onchange=()=>save({volume:Number(volume.value)})
   const controls = defaults.map(action=>{
@@ -55,6 +69,8 @@ export function mountInputSettings(host: HTMLElement, save: (next:InputSettings)
   })
   return (profile:Profile|undefined,blocked:boolean)=>{
     useInputSettings(profile?.settings??{})
+    motion.value=current.motion??'system'
+    motion.disabled=blocked
     mirror.checked=current.mirror??false
     volume.value=String(current.volume??70)
     controls.forEach((control,i)=>{control.disabled=blocked;control.value=current.bindings?.[defaults[i]]??defaults[i]})

@@ -11,6 +11,8 @@ const base = process.env.GRAVEHOOK_EXPEDITION_URL ?? 'http://127.0.0.1:' + serve
 const passagesOnly = process.argv.includes('--passages');
 const freshJourney = process.argv.includes('--journey');
 const vergeOnly = process.argv.includes('--verge');
+const portraitOnly = process.argv.includes('--portrait');
+const bridgeOnly = process.argv.includes('--bridge');
 let browser;
 function verify(trace) {
   for (const rate of [30, 60]) {
@@ -25,7 +27,7 @@ function verify(trace) {
 }
 try {
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
-  for (const touch of (freshJourney ? [false] : [false, true])) {
+  for (const touch of (portraitOnly ? [true] : freshJourney ? [false] : [false, true])) {
     const page = await browser.newPage({ viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 800 }, hasTouch: touch, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -52,12 +54,13 @@ try {
           const dx = point.x - s.hook.x, dy = point.y - s.hook.y;
           if (touch) {
             // Regrip after a checkpoint or a cancelled platform gesture.
-            if (finger && previous && Math.hypot(s.hook.x - previous.x, s.hook.y - previous.y) < .1) {
+            if (finger && previous && (i % 12 === 0 || Math.hypot(s.hook.x - previous.x, s.hook.y - previous.y) < .1)) {
               await cd.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
               finger = false;
             }
             previous = s.hook;
-            const scale = Math.min(1, 68 / Math.max(1, Math.hypot(dx, dy)));
+            const d = Math.hypot(dx,dy);
+            const scale = d < 42 ? .55 : Math.min(1, 68 / Math.max(1,d));
             const aim = await page.evaluate(p => window.gravehookExpedition.worldToScreen(p), { x: s.hook.x + dx * scale, y: s.hook.y + dy * scale });
             await cd.send('Input.dispatchTouchEvent', { type: finger ? 'touchMove' : 'touchStart', touchPoints: [aim] });
             finger = true;
@@ -116,6 +119,41 @@ try {
     await ctl('gate').waitFor();
     assert.match(await ctl('gate').textContent(), /Bank the Chain-Eater/);
     assert.ok(!await ctl('launch').isVisible());
+    if (bridgeOnly) {
+      // This focused gate begins with the Jaw and Fork Landing already earned.
+      await page.evaluate(async()=>{
+        const m=await import('./contract.js'), store=(await import('./profile-store.js')).createProfileStore();
+        const initial=(await store.load()).profile;
+        let p=m.lockSurveyEquipment(m.beginSurvey(initial,41));
+        p=m.discoverMooring(p,p.survey.attemptId);
+        p=m.endSurvey(m.settleSurvey(p,p.survey.attemptId,'hauled','chain-eater',100));
+        await store.save(initial,m.lockSurveyEquipment(m.beginSurvey(p,42,undefined,'standard','fork-landing')));
+      });
+      await page.reload();
+      const verge=await diveDriver(page,touch);
+      await verge.waitLive();
+      assert.equal((await verge.state()).mooring.bank,'fork-landing');
+      assert.equal(await page.locator('#dive-hollow-entry').isVisible(),false);
+      await verge.steerTo({x:607,y:264},s=>s.hook.x>598);
+      await verge.steerTo({x:602,y:565},s=>s.hook.y>553);
+      await verge.steerTo({x:408,y:565},s=>Math.abs(s.hook.x-408)<9);
+      await verge.steerTo({x:408,y:805},s=>s.hook.y>790);
+      await verge.steerTo({x:312,y:840},s=>Math.hypot(s.hook.x-312,s.hook.y-840)<27);
+      const vergeTrace=await page.evaluate(()=>window.gravehookDive.trace());
+      for(const hz of [30,60]) assert.deepEqual(replayDive({...vergeTrace,expectedEvents:vergeTrace.events},hz),vergeTrace.snapshot);
+      await verge.press('dive-hollow-entry');
+      await stage.locator('canvas').waitFor();
+      assert.equal((await saved()).campaign.active.order,'carry');
+      assert.equal((await saved()).rewards.length,1);
+      await page.reload();
+      await stage.locator('canvas').waitFor();
+      assert.deepEqual((await state()).hook,hollowDepths.entry);
+      assert.equal((await saved()).survey.status,'retreated');
+      assert.deepEqual(errors,[]);
+      console.log((touch?'Portrait touch':'Keyboard')+' steered from earned Fork Landing to the Verge chamber passage, crossed into the Hollow and resumed there after reload. Prior Chain-Eater and landing supplied by fixture.');
+      await page.close();
+      continue;
+    }
     if (passagesOnly) {
       await page.evaluate(async () => {
         const m = await import('./contract.js'), store = (await import('./profile-store.js')).createProfileStore();
@@ -147,21 +185,67 @@ try {
       await verge.press('survey-action');
       await verge.waitLive();
       await verge.steerTo({x:408,y:245},s=>s.hook.y>230);
-      await verge.steerTo({x:552,y:264},s=>s.mooring.nearby);
-      await verge.press('dive-dock');
-      await page.clock.runFor(200);
-      await page.waitForFunction(async()=>(await (await import('./profile-store.js')).createProfileStore().peek()).survey.origin.x===552);
+      const landing={x:552,y:264};
+      for(let visit=0;visit<5 && (await verge.state()).mooring.bank!=='fork-landing';visit++) {
+        await verge.steerTo(landing,s=>Math.hypot(s.hook.x-landing.x,s.hook.y-landing.y)<12);
+        await verge.press('dive-dock');
+        await page.clock.runFor(200);
+      }
+      assert.equal((await verge.state()).mooring.bank,'fork-landing');
+      for(let read=0;read<60;read++) {
+        if((await saved()).survey.origin.x===landing.x) break;
+        await page.clock.runFor(80);
+      }
+      assert.deepEqual((await saved()).survey.origin,landing);
       await page.reload();
       await verge.waitLive();
-      await verge.press('dive-lantern');
-      await verge.steerTo({x:607,y:264},s=>s.hook.x>598);
-      await verge.steerTo({x:603,y:565},s=>s.hook.y>553);
-      await verge.steerTo({x:408,y:565},s=>Math.abs(s.hook.x-408)<9);
-      await verge.steerTo({x:408,y:891},s=>s.encounter?.cue.startsWith('It is following'));
-      await verge.steerTo({x:408,y:700},s=>s.encounter?.cue.startsWith('The Chain-Eater is tired'));
+      assert.deepEqual((await verge.state()).route[0],landing);
+      console.log('Fork Landing saved and resumed.');
+      // Follow the 30-Hz control sequence for the right fork. The final three
+      // legs react to the moving boss's live chase and evasion cues.
+      const field=page.locator('#dive-stage');
+      await field.focus();
+      const clockAt=await page.evaluate(()=>Date.now());
+      await page.clock.pauseAt(new Date(clockAt+1000));
+      const start=(await verge.state()).tick;
+      let lastKey, fieldFinger=false;
+      const axes={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
+      const heading=async(key)=>{
+        if (touch && fieldFinger) {
+          await cd.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+          fieldFinger=false;
+        } else if(!touch && lastKey) await page.keyboard.up(lastKey);
+        lastKey=key;
+        if (!touch && key) await page.keyboard.down(key);
+      };
+      const until=async(condition,limit)=>{
+        for(let n=0;n<limit;n++) {
+          const s=await verge.state();
+          if(condition(s)) return;
+          if(s.phase!=='steering') break;
+          if(touch && lastKey) {
+            const [dx,dy]=axes[lastKey];
+            const aim=await page.evaluate(p=>window.gravehookDive.worldToScreen(p),{x:s.hook.x+dx*65,y:s.hook.y+dy*65});
+            await cd.send('Input.dispatchTouchEvent',{type:fieldFinger?'touchMove':'touchStart',touchPoints:[aim]});
+            fieldFinger=true;
+          }
+          await page.clock.runFor(33);
+        }
+        const t=await page.evaluate(()=>window.gravehookDive.trace());
+        assert.fail('Verge approach '+JSON.stringify({hook:t.snapshot.hook,route:t.snapshot.route,length:t.snapshot.length,
+          phase:t.snapshot.phase,events:t.events.slice(-10),reach:t.snapshot.reach,checkpoint:t.checkpoint,tuning:t.tuning}));
+      };
+      await heading('ArrowRight'); await until(s=>s.tick>=start+13,24);
+      await heading('ArrowDown'); await until(s=>s.tick>=start+80,76);
+      await heading('ArrowLeft'); await until(s=>s.tick>=start+115,43);
+      await heading('ArrowDown'); await until(s=>s.encounter?.cue.startsWith('It is following'),85);
+      await heading('ArrowUp'); await until(s=>s.encounter?.cue.startsWith('The Chain-Eater is tired'),48);
       const tired=(await verge.state()).targets.find(t=>t.id==='chain-eater');
+      await heading();
       await verge.steerTo(tired,s=>s.phase==='latched');
+      await page.clock.resume();
       assert.equal((await verge.state()).contact.targetId,'chain-eater');
+      console.log('Chain-Eater latched after evasion.');
       const toggle=page.locator('#dive-toggle');
       if(!await toggle.isVisible()) await press(page.locator('details:has(#dive-toggle) > summary'));
       await toggle.check();
@@ -296,7 +380,7 @@ try {
       for (const [x,y] of [[360,168],[216,168],[216,312]]) await travel({x,y});
       await act('dock');
       await page.clock.runFor(300);
-      for (const [x,y] of [[216,408],[360,456],[360,729]]) await travel({x,y});
+      for (const [x,y] of [[216,408],[360,408],[360,456],[360,729]]) await travel({x,y});
       await travel({x:408,y:792}, s => s.phase === 'latched');
       await haul();
       await ctl('orders').waitFor();
@@ -314,7 +398,7 @@ try {
         assert.deepEqual(profile.campaign.history.flatMap(r=>r.banked),['mawspawn','ossuary-saint','hollow-leviathan']);
         assert.equal(profile.campaign.active,undefined);
         assert.deepEqual(errors,[]);
-        console.log('Fresh keyboard journey passed. One local profile banked all four bosses in order and retained the Leviathan trophy after reload. Seed 42, starter gear, no injected progress.');
+        console.log((touch ? 'Fresh portrait touch' : 'Fresh keyboard') + ' journey passed. One local profile banked all four bosses in order and retained the Leviathan trophy after reload. Seed 42, starter gear, no injected progress.');
         await page.close();
         continue;
       }

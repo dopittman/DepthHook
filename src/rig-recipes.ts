@@ -1,3 +1,5 @@
+import { fitCandle, hasCandle } from './chase-items.js'
+import { validateFieldKit, type FieldKitLedger } from './field-kit.js'
 import type { Profile } from './contract.js'
 import { starterBuildLoadout, validateBuildLoadout, buildSlots, type BuildLoadout, type BuildSlot } from './build-gear.js'
 import { record, requireField, validateRig } from './profile-definitions.js'
@@ -8,6 +10,7 @@ export interface RigRecipe {
   name: string
   base: PracticeRig
   parts: BuildLoadout
+  locker?: { kit?: FieldKitLedger, candle:boolean }
   items: Partial<Record<BuildSlot, string>>
 }
 function workshop(profile: Profile) {
@@ -19,7 +22,8 @@ export function rememberRig(profile: Profile, name: string): Profile {
   requireField(name.length > 0 && name.length <= 32, 'Use a rig name of 1–32 characters')
   const recipes = [...profile.rigRecipes ?? []]
   const index = recipes.findIndex(row => row.name === name)
-  const recipe = { name, base: { ...profile.workshopRig ?? starterRig }, parts: { ...profile.buildLoadout ?? starterBuildLoadout() }, items: { ...profile.equipped } }
+  const recipe = { name, base: { ...profile.workshopRig ?? starterRig }, parts: { ...profile.buildLoadout ?? starterBuildLoadout() }, items: { ...profile.equipped },
+    locker: { ...(profile.fieldKit && {kit:{...profile.fieldKit}}), candle:Boolean(profile.chase?.candleFitted) } }
   if (index < 0) recipes.push(recipe)
   else recipes[index] = recipe
   return { ...profile, rigRecipes: recipes }
@@ -30,7 +34,13 @@ export function recallRig(profile: Profile, name: string): Profile {
   requireField(recipe, 'Unknown saved rig')
   const equipped: Profile['equipped'] = {}
   for (const item of inventoryItems(profile)) if (recipe.items[item.slot] === item.id) equipped[item.slot] = item.id
-  return { ...profile, workshopRig: { ...recipe.base }, buildLoadout: { ...recipe.parts }, equipped }
+  let next = profile
+  if (recipe.locker) {
+    next={...fitCandle(profile,recipe.locker.candle)}
+    if (recipe.locker.kit) next.fieldKit={...recipe.locker.kit}
+    else delete next.fieldKit
+  }
+  return { ...next, workshopRig: { ...recipe.base }, buildLoadout: { ...recipe.parts }, equipped }
 }
 export function validateRecipes(profile: Profile) {
   if (profile.rigRecipes === undefined) return
@@ -42,6 +52,10 @@ export function validateRecipes(profile: Profile) {
     names.add(row.name)
     validateRig(row.base)
     validateBuildLoadout(row.parts)
+    if (row.locker !== undefined) {
+      requireField(record(row.locker) && typeof row.locker.candle === 'boolean' && (!row.locker.candle || hasCandle(profile)), 'Invalid saved lantern')
+      if (row.locker.kit) validateFieldKit({...profile,fieldKit:row.locker.kit})
+    }
     requireField(record(row.items) && Object.entries(row.items).every(([slot,id]) => buildSlots.includes(slot as BuildSlot) && raw.get(id) === slot), 'Unknown item in saved rig')
   }
 }

@@ -1,6 +1,6 @@
 import { choosePhaserRenderer } from './phaser-backend.js'
-import { fieldRegion, tools, toolPassages, type FieldTool } from './field-kit.js'
-import { gameKey } from './input-settings.js'
+import { fieldRegion, quarryIds, tools, toolPassages, type FieldTool } from './field-kit.js'
+import { reduceMotion, gameKey } from './input-settings.js'
 import type PhaserAPI from 'phaser'
 import type { Point } from './domain.js'
 import { regionForOrder, type CampaignRegion } from './campaign-content.js'
@@ -103,9 +103,15 @@ function paintCatch(ink: Ink, s: ExpeditionFrame, reduced: boolean) {
       ink.lineBetween(x+34+wave,y-17,x+42+wave,y-23)
     }
     if (s.quarry?.target === target.id && s.quarry.stage === 'hunt') {
-      const r = target.radius + 7
-      ink.lineStyle(1.5, 0xe8cb85).strokeCircle(x,y,r)
-      for (const side of [-1,1]) ink.fillStyle(0xf2d995).fillTriangle(x+side*r,y-4,x+side*(r+5),y,x+side*r,y+4)
+      const index = quarryIds.indexOf(s.quarry.id), r = target.radius + 7
+      const accent = [0xf4d69b,0x8be1d0,0xe9aacf,0xb4beff][index % 4]
+      const spines = 1 + Math.floor(index / 4)
+      ink.lineStyle(1.5,accent).strokeCircle(x,y,r)
+      for (let n=0;n<spines;n++) {
+        const angle = (n - (spines-1)/2) * .42 - Math.PI/2
+        const px = x + Math.cos(angle)*r, py = y + Math.sin(angle)*r
+        ink.fillStyle(accent).fillTriangle(px-4,py,px+4,py,px+Math.cos(angle)*8,py+Math.sin(angle)*8)
+      }
     }
     if (target.id === 'bell-jellies' && s.contact === target.id) {
       jelly(ink, { x: x - 7, y }, 7, wave)
@@ -155,14 +161,13 @@ function paintCatch(ink: Ink, s: ExpeditionFrame, reduced: boolean) {
 }
 
 export function mountExpeditionScene(host: HTMLElement, options: Options,
-    onStep: (state: ExpeditionFrame, events: ExpeditionStepEvent[]) => void, onPause: (paused: boolean) => void) {
+    onStep: (state: ExpeditionFrame, events: ExpeditionStepEvent[]) => void, onPause: (paused: boolean) => void, onChart: () => void) {
   const region = fieldRegion(regionForOrder(options.order, options.seed),options.kit?.tool)
   const run = createExpeditionRun(options), step = 1000 / 30
   let state = run.snapshot(), eventCount = 0, accumulator = 0, blocked = false, paused = false, disposed = false
   let axis = { x: 0, y: 0 }, pointer: { id: number, x: number, y: number } | undefined, spaceHeld = false
   const keys = new Set<string>(), subscriptions = new AbortController()
   const opts = { signal: subscriptions.signal }
-  const motion = matchMedia('(prefers-reduced-motion: reduce)')
   let cameraX = 0, cameraY = 0, zoom = 1
   function screenPoint(p: Point) {
     const rect = host.getBoundingClientRect()
@@ -224,6 +229,7 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
   host.addEventListener('keydown', e => {
     const code = gameKey(e.code)
     if (code === 'Escape') { e.preventDefault(); if (!e.repeat) setPaused(!paused); return }
+    if (code === 'KeyM' && !e.repeat) { e.preventDefault(); onChart(); return }
     if (!canAct()) return
     if (code.startsWith('Arrow')) { e.preventDefault(); keys.add(code) }
     if ((code === 'Digit1' || code === 'Numpad1') && !e.repeat) { e.preventDefault(); command('utility') }
@@ -244,11 +250,13 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
 
   class HollowScene extends Phaser.Scene {
     private marks?: Ink
+    private nameplate?: PhaserAPI.GameObjects.Text
     private hook?: PhaserAPI.GameObjects.Image
     preload() { this.load.image('hollow-hook', './brass-hook.webp') }
     create() {
       paintCavern(this, region, options.kit?.tool)
       this.marks = this.add.graphics()
+      this.nameplate = this.add.text(0,0,'',{fontFamily:'Georgia, serif',fontSize:'12px',color:'#f2e7c9',backgroundColor:'#211f27',padding:{x:3,y:1}}).setOrigin(.5,1).setVisible(false)
       this.hook = this.add.image(0, 0, 'hollow-hook').setDisplaySize(17, 23)
       this.cameras.main.setOrigin(0, 0)
     }
@@ -272,7 +280,12 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
       cameraX = Math.max(0, Math.min(region.width - w / zoom, state.hook.x - w / zoom / 2))
       cameraY = Math.max(0, Math.min(region.height - h / zoom, state.hook.y - h / zoom * .44))
       this.cameras.main.setScroll(cameraX, cameraY).setZoom(zoom)
-      paintCatch(this.marks, state, motion.matches)
+      paintCatch(this.marks, state, reduceMotion())
+      const named = state.quarry
+      const marked = named && (named.stage === 'hunt' || (named.stage === 'sight' && named.observed)) ?
+        state.targets.find(t=>t.id === named.target) : undefined
+      this.nameplate?.setVisible(Boolean(marked))
+      if (named && marked) this.nameplate?.setText(named.name).setPosition(marked.x,marked.y-marked.radius-17)
       this.hook.setPosition(state.hook.x, state.hook.y)
     }
   }

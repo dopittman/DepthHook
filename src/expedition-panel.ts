@@ -1,6 +1,7 @@
+import { controlHints } from './control-hints.js'
 import { keyLabel } from './input-settings.js'
 import { tileGuidePath } from './cavern.js'
-import { fieldRegion, tools, toolPassages } from './field-kit.js'
+import { fieldRegion, quarries, regionalKitCheckpoint, tools, toolPassages } from './field-kit.js'
 import type { Profile } from './contract.js'
 import { allOrders, regionForOrder, type CampaignRegion, type ExpeditionBank, type ExpeditionOrder, type ExpeditionTarget } from './campaign-content.js'
 import { campaignStatus, crossExpeditionPassage, expeditionOptions, redeemSignature, settleExpeditionEvent, startExpedition } from './expedition-profile.js'
@@ -103,7 +104,7 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
       </details><p id="hollow-result" role="status"></p><p id="hollow-materials"></p>
     </section>
     <section id="hollow-dive" hidden><h3 id="hollow-title"></h3>
-      <div class="hollow-layout"><div><div id="hollow-stage" tabindex="0" role="group" aria-label="Regional cavern. Drag or use arrow keys to steer. Hold Space after latching to reel."></div>
+      <div class="hollow-layout"><div><div id="hollow-stage" tabindex="0" role="group" aria-label="Regional cavern steering and reeling"></div>
       <p id="hollow-readings" class="hollow-readings"></p><p id="hollow-cue" role="status"></p></div>
       <aside><details class="settings" id="hollow-chart"><summary>Regional chart</summary><canvas class="hollow-map" id="hollow-live-map" width="225" height="238" aria-label="Hook and chain on the regional chart"></canvas></details>
       <p id="hollow-objective"></p><button type="button" id="hollow-locate">Read heading</button><p id="hollow-heading" role="status"></p></aside></div>
@@ -112,7 +113,7 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
       <button id="hollow-trade" type="button" hidden>Trade with the witness</button><button id="hollow-haul" type="button" hidden>Haul the witness</button>
       <button id="hollow-dock" type="button" hidden>Dock at Rib Landing</button><button id="hollow-cross" type="button" hidden>Cross the passage</button><button id="hollow-continue" type="button" hidden>Continue expedition</button>
       <button id="hollow-pause" type="button">Pause</button><button id="hollow-retreat" type="button">Return to town</button></div>
-      <p>Drag to steer, or focus the cavern and use the arrow keys. Hold Space or tap the reel button to pull.</p>
+      <p id="hollow-input-help"></p>
     </section>`
   const get = <T extends HTMLElement>(id: string) => host.querySelector<T>('#hollow-' + id)!
   const btn = (id: string) => get<HTMLButtonElement>(id)
@@ -166,7 +167,12 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     })
     get('bestiary').replaceChildren(...notes)
     set('risk', choice.duration + ' · ' + choice.risk)
-    set('pool', 'Bring home ' + choice.targets.map(targetName).join(', ') + '. Reward · ' + choice.reward + '.')
+    const hunt = regionalKitCheckpoint(profile,key,previewSeed).kit?.quarry
+    const quarry = hunt && quarries[hunt.id]
+    const names = choice.targets.map(id=>hunt?.stage === 'hunt' && quarry?.target === id ? quarry.name : targetName(id))
+    set('pool', 'Bring home ' + names.join(', ') + '. Reward · ' + choice.reward + '.' +
+      (quarry && hunt ? (hunt.stage === 'hunt' ? ' Named prize · ' + quarry.prize + '.' :
+        ' Wick’s trail · ' + (hunt.stage === 'sign' ? 'look for signs of ' : 'sight ') + quarry.name + '.') : ''))
     set('pell', (mooringOpen ? '“The Bell can take you straight to ' + region.mooring.name + '.”' :
       '“Find Wick’s lamp at ' + region.mooring.name + '. We can sail back there once you reach it.”') +
       (status.hold ? ' Choir Landing has opened the Bell’s hold.' : status.crew ? ' The Rib Landing crew is aboard.' : ''))
@@ -175,9 +181,13 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     set('redeem', status.hasSignature ? 'Maw Spring acquired' : 'Redeem Maw Spring')
     btn('launch').disabled = blocked || !shore || !unlocked
     const last = profile.campaign?.history.at(-1)
+    const completedHunt = last?.kit?.quarry
+    const found = completedHunt && quarries[completedHunt.id]
+    const journal = found && last ? last.fieldNote ? ' ' + found.name + (completedHunt?.stage === 'sign' ? ' left signs here.' : ' was sighted here.') :
+      completedHunt?.stage === 'hunt' && last.banked.includes(found.target) ? ' ' + found.prize + ' recovered from ' + found.name + '.' : '' : ''
     set('result', !last ? '' : (last.outcome === 'completed' ? 'Order complete.' : last.outcome === 'broken' ? 'The chain broke.' : 'Back in town.') +
       (last.banked.length ? ' Banked ' + last.banked.map(targetName).join(', ') + '.' : '') +
-      (last.bargain === 'free' ? ' The Salt Witness is free.' : last.bargain === 'trade' ? ' The Salt Witness accepted your trade.' : '') +
+      journal + (last.bargain === 'free' ? ' The Salt Witness is free.' : last.bargain === 'trade' ? ' The Salt Witness accepted your trade.' : '') +
       (last.banked.includes('hollow-leviathan') ? ' The Deep whispers, “At last, the line goes slack.”' : last.banked.includes('mawspawn') ? ' The Deep answers from below. “You felt me pull back.”' : ''))
     const stash = Object.entries(status.materials).map(([name, n]) => n + ' ' + name)
     if (status.witnessFavor) stash.push('Witness favor ' + status.witnessFavor)
@@ -204,8 +214,12 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     set('cue', paused ? 'Expedition paused.' : s.cue)
     const targets: readonly ExpeditionTarget[] = allOrders[active.order].targets
     const next = targets.filter(t => !s.banked.includes(t) && !(t === 'salt-witness' && (s.bargain === 'free' || s.bargain === 'trade')))
-    const trail = s.quarry ? s.quarry.name + ' · ' + (s.quarry.stage === 'hunt' ? 'Bank this named catch.' : s.quarry.observed ? 'Field note saved. Return on a later voyage.' : s.quarry.stage === 'sign' ? 'Find its signs in the lantern light.' : 'Approach for a sighting.') + ' ' : ''
-    set('objective', trail + (s.contact ? targetName(s.contact) + ' · ' + sourceNotes[s.contact] : next.map(targetName).join(' · ')))
+    const named = s.quarry
+    const visibleName = (id: ExpeditionTarget) => named?.stage === 'hunt' && named.target === id ? named.name : targetName(id)
+    const trail = !named ? '' : named.stage === 'hunt' ? 'Fixed prize · ' + quarries[named.id].prize + '. ' :
+      named.name + ' · ' + (named.observed ? 'Field note saved. Return on a later voyage.' :
+        named.stage === 'sign' ? 'Find its signs in the lantern light.' : 'Approach for a sighting.') + ' '
+    set('objective', trail + (s.contact ? visibleName(s.contact) + ' · ' + sourceNotes[s.contact] : next.map(visibleName).join(' · ')))
     for (const action of ['free', 'trade', 'haul'] as const) {
       btn(action).hidden = s.bargain !== 'offered'
       btn(action).disabled = unavailable
@@ -295,11 +309,24 @@ export function mountExpeditionPanel(host: HTMLElement, commit: (update: (profil
     if (!active || !next) { if (!host.hidden) updatePreview(); return }
     if (!scene) {
       activeId = active.id
+      const controls = controlHints()
+      const hint = 'Drag to steer or use ' + controls.steer + '. Hold ' + controls.reel + ' or tap the reel button to pull.'
+      stage.setAttribute('aria-label','Regional cavern. ' + hint)
+      stage.setAttribute('aria-keyshortcuts',controls.steerKeys + ' ' + controls.reel)
+      set('input-help',hint + ' ' + controls.chart + ' opens the chart. Escape pauses.')
+      btn('reel').setAttribute('aria-keyshortcuts',controls.reel)
+      btn('pause').setAttribute('aria-keyshortcuts','Escape')
+      btn('utility').setAttribute('aria-keyshortcuts',controls.primary)
+      btn('second').setAttribute('aria-keyshortcuts',controls.second)
+      get('chart').querySelector('summary')?.setAttribute('aria-keyshortcuts',controls.chart)
       paused = false
       set('heading','')
       set('title', regionForOrder(active.order).name + ' · ' + allOrders[active.order].name)
       get<HTMLDetailsElement>('chart').open = !matchMedia('(max-width:680px)').matches
-      scene = mountExpeditionScene(stage, expeditionOptions(next), onStep, p => { paused = p; if (scene) readings(scene.snapshot()) })
+      scene = mountExpeditionScene(stage, expeditionOptions(next), onStep, p => { paused = p; if (scene) readings(scene.snapshot()) }, () => {
+        const chart = get<HTMLDetailsElement>('chart')
+        chart.open = !chart.open
+      })
       stage.focus({ preventScroll: true })
     }
     scene.setBlocked(blocked)

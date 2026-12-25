@@ -25,7 +25,7 @@ try {
     const state = () => page.evaluate(() => window.gravehookDive.snapshot());
     const waitScene = () => page.waitForFunction(() => window.gravehookDive?.snapshot().phase === 'steering' &&
       document.querySelector('#survey-panel').dataset.view === 'dive');
-    await page.goto(origin + (touch ? '/cast.html?mode=contract' : '/'));
+    await page.goto(origin + (touch ? '/cast.html?mode=contract&seed=42' : '/?seed=42'));
     await at('workshop');
     await page.locator('#survey-action:enabled').waitFor();
     await press('survey-action');

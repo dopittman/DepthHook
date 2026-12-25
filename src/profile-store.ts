@@ -122,11 +122,12 @@ export function createProfileStore() {
       const imported = decodeProfile(value)
       return update((record, store) => {
         const revision = typeof record?.revision === 'number' ? record.revision : undefined
-        if (revision !== expected) throw new StaleProfileError()
-        const saved = { ...imported, revision: advance(Math.max(imported.revision, Number.isSafeInteger(revision) ? revision! : 0)) }
+        if (!Object.is(revision, expected)) throw new StaleProfileError()
+        const prior = readable(record?.primary) ?? readable(record?.backup)
+        const saved = { ...imported, revision: advance(Math.max(imported.revision, prior?.revision ?? 0, Number.isSafeInteger(revision) ? revision! : 0)) }
         validateProfile(saved)
         if (record) store.put(record, 'before-import')
-        writeCheckpoint(store, saved, readable(record?.primary) ?? readable(record?.backup) ?? imported)
+        writeCheckpoint(store, saved, prior ?? imported)
         return saved
       })
     },

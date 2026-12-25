@@ -1,3 +1,5 @@
+import { salvageNewCommons } from './crafting.js'
+import { frontierUniques } from './frontier-gear.js'
 import { suspendMooringJob } from './mooring-jobs.js'
 import { whiteEel, canBankWhiteEel, hasCandle } from './chase-items.js'
 import { distributeBulk } from './town.js'
@@ -69,8 +71,9 @@ export function caughtSpecimens(captures: readonly BankedCatch[]): Specimen[] {
 }
 
 function bankIntegrityLimit(previous: number, species: HuntId, baseId?: string) {
-  if (baseId === 'maw-coil' && species === 'shardback') return Math.min(100, previous + 15)
-  if (baseId === 'last-light') return Math.max(1, previous)
+  const rules = frontierUniques.find(part => part.id === baseId)?.rule ?? 0
+  if ((baseId === 'maw-coil' || (rules & 4)) && species === 'shardback') return Math.min(100, previous + 15)
+  if (baseId === 'last-light' || (rules & 8)) return Math.max(1, previous)
   return previous
 }
 
@@ -193,13 +196,13 @@ export function settleSurvey(profile: Profile, attemptId: string, outcome: 'haul
   const completed = objectivesMet(survey, captures)
   const rewards = caughtSpecimens([capture]).map((entry, i) =>
     rollSurveyReward(source(survey, entry, i === 0 && profile.banked.length === 0, attempt)))
-  return distributeBulk({
+  return salvageNewCommons(distributeBulk({
     ...profile, rewards: [...profile.rewards, ...rewards], banked: [...profile.banked, ...rewards.map(r => r.transactionId)],
     survey: {
       ...survey, captures, integrity, origin, lantern: savedLantern(survey, state), equipmentLocked: false, attemptId: completed ? attemptId : nextId,
       status: completed ? 'completed' : 'active',
     },
-  })
+  }),rewards.map(reward=>reward.item.id))
 }
 
 export function severSurvey(profile: Profile, attemptId: string): Profile {

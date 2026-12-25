@@ -1,12 +1,12 @@
 import type { Profile } from './contract.js'
-import { affixSealed, honeAffix, setAffixSeal, craftingScrap, isItemLocked, rerollAffix, rerollCost, rollRange, salvageItems, salvageYield, setItemLock } from './crafting.js'
+import { configureAutoSalvage, affixSealed, honeAffix, setAffixSeal, craftingScrap, isItemLocked, rerollAffix, rerollCost, rollRange, salvageItems, salvageYield, setItemLock } from './crafting.js'
 import { inventoryItems } from './token-exchange.js'
 
 type Update = (p: Profile) => Profile
 
 export function mountCraftingBench(host: HTMLElement, commit: (update: Update) => void) {
   host.innerHTML = `
-    <p data-balance></p><p data-empty>Bank a haul to bring gear to the bench.</p>
+    <p data-balance></p><button type="button" data-auto></button><p data-auto-rule></p><p data-empty>Bank a haul to bring gear to the bench.</p>
     <div data-tools>
       <label>Inspect item <select data-item></select></label><button type="button" data-lock></button>
       <label>Rolled affix <select data-affix></select></label>
@@ -94,6 +94,11 @@ export function mountCraftingBench(host: HTMLElement, commit: (update: Update) =
     const target = currentItem(), id = affix.value
     if (target) preview('Permanently improve ' + id + ' by 1 for 3 Scrap?', current => honeAffix(current,target.id,id))
   }
+  get('auto').onclick = () => {
+    if (!profile || blocked) return
+    if (profile.crafting?.autoCommon) { commit(p=>configureAutoSalvage(p,false)); return }
+    preview('Future duplicate Common fittings will become 2 Scrap at the bank. Keep the first of each base, every fitted or locked item, and all Magic and Unique gear. Enable this rule?',p=>configureAutoSalvage(p,true))
+  }
   get('common').onclick = () => {
     if (!profile || blocked) return
     selected = new Set(inventoryItems(profile).filter(target => target.rarity === 'Common' &&
@@ -128,6 +133,11 @@ export function mountCraftingBench(host: HTMLElement, commit: (update: Update) =
     profile = next
     blocked = unavailable
     const items = next ? inventoryItems(next) : []
+    const automatic = Boolean(next?.crafting?.autoCommon)
+    const auto = get<HTMLButtonElement>('auto')
+    auto.textContent = automatic ? 'Stop automatic salvage' : 'Preview automatic salvage'
+    auto.disabled = blocked || !items.length
+    get('auto-rule').textContent = automatic ? 'Active for future duplicate Common fittings. Kept gear stays in storage.' : ''
     get('balance').textContent = (next ? craftingScrap(next) : 0) + ' Scrap'
     get('empty').hidden = items.length > 0
     get('tools').hidden = items.length === 0

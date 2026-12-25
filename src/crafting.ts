@@ -11,6 +11,7 @@ type CraftOperation = { afterHauls: number } & (
   { type: 'seal' | 'unseal', itemId: string, affixId: string }
 )
 export interface CraftLedger {
+  autoCommon?: true
   locked: string[]
   operations: CraftOperation[]
 }
@@ -34,6 +35,7 @@ function project(profile: Profile, rawItems: readonly Item[]) {
   if (profile.crafting === undefined) return { items, seals, scrap: scrap + townScrap(profile) }
   const ledger = profile.crafting
   requireField(record(ledger) && Array.isArray(ledger.locked) && Array.isArray(ledger.operations), 'Invalid crafting ledger')
+  requireField(ledger.autoCommon === undefined || (ledger.autoCommon === true && forgeOpen(profile)), 'Invalid automatic salvage setting')
   const acquired = new Map(profile.rewards.map((reward, index) => [reward.item.id, index + 1]))
   for (const exchange of profile.exchanges ?? []) acquired.set('token-exchange/' + exchange.baseId, exchange.afterHauls)
   const ledgerRuns = profile.campaign ? [...profile.campaign.history, ...(profile.campaign.active ? [profile.campaign.active] : [])] : []
@@ -109,7 +111,7 @@ function mutableItem(profile: Profile, items: Map<string, Item>, id: string) {
   return item
 }
 function append(profile: Profile, op: CraftOperation): Profile {
-  return { ...profile, crafting: { locked: profile.crafting?.locked ?? [], operations: [...profile.crafting?.operations ?? [], op] } }
+  return { ...profile, crafting: { ...profile.crafting, locked: profile.crafting?.locked ?? [], operations: [...profile.crafting?.operations ?? [], op] } }
 }
 
 export function setItemLock(profile: Profile, id: string, lock: boolean): Profile {
@@ -117,7 +119,7 @@ export function setItemLock(profile: Profile, id: string, lock: boolean): Profil
   requireField(project(profile, rawInventoryItems(profile)).items.has(id), 'Unknown crafting item')
   if (isItemLocked(profile, id) === lock) return profile
   const locked = profile.crafting?.locked ?? []
-  return { ...profile, crafting: { locked: lock ? [...locked, id] : locked.filter(itemId => itemId !== id),
+  return { ...profile, crafting: { ...profile.crafting, locked: lock ? [...locked, id] : locked.filter(itemId => itemId !== id),
     operations: profile.crafting?.operations ?? [] } }
 }
 export function salvageItems(profile: Profile, ids: readonly string[]): Profile {
@@ -165,4 +167,27 @@ export function honeAffix(profile: Profile, id: string, affixId: string): Profil
   requireField(range && value !== undefined && value < range.max && !seals.get(id)?.has(affixId), 'Choose an unlocked roll below maximum quality')
   requireField(scrap >= 3, 'Honing costs 3 Scrap')
   return append(profile, { type: 'hone', itemId: id, affixId, value: value + 1, afterHauls: profile.rewards.length })
+}
+
+export function configureAutoSalvage(profile:Profile, enabled:boolean):Profile {
+  atWorkshop(profile)
+  const crafting = { locked:[], operations:[], ...profile.crafting }
+  if (enabled) crafting.autoCommon=true
+  else delete crafting.autoCommon
+  return { ...profile, crafting }
+}
+export function salvageNewCommons(profile:Profile, newIds:readonly string[]):Profile {
+  if (!profile.crafting?.autoCommon) return profile
+  const fresh = new Set(newIds)
+  const stock = project(profile,rawInventoryItems(profile)).items
+  const keptBases = new Set([...stock.values()].filter(item=>!fresh.has(item.id)).map(item=>item.baseId))
+  const itemIds:string[] = []
+  for (const id of newIds) {
+    const item = stock.get(id)
+    if (!item) continue
+    if (item.rarity === 'Common' && keptBases.has(item.baseId) &&
+      profile.equipped[item.slot] !== id && !isItemLocked(profile,id)) itemIds.push(id)
+    else keptBases.add(item.baseId)
+  }
+  return itemIds.length ? append(profile,{type:'salvage',itemIds,afterHauls:profile.rewards.length}) : profile
 }

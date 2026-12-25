@@ -32,3 +32,8 @@
 - Use conservative offline rates measured from physically completed mastered pulls. Each eligible offline job has an eight-hour cap. Beginning frontier play suspends the line in the same checkpoint update.
 - Give regional items immutable source IDs so the player can return to the Verge with a fitting, and so salvage, affix locking and honing survive a reload. Banked bosses can yield a natural pattern. Twelve marks from that boss fund a chosen pattern. Demo and campaign snapshots use schema 3 with optional fields for old saves.
 - Prefer Canvas 2D on a software WebGL renderer after the same scene measured 50–100 ms P95 with SwiftShader and 16.7–16.8 ms with Canvas. Retain hardware WebGL and an explicit diagnostic override. Physical minimum-spec and thermal checks remain with the later device sessions.
+
+- Fitting the same base twice can be folded into a future Common drop rule after the player previews and enables it at the forge. It preserves the first owned base, Magic and Unique gear, wearing and item locks. The rule applies during the bank transaction. A retry cannot generate a second Scrap credit.
+- Persist named rigs with their reusable lantern and secondary utility. Older named rigs without field-locker fields continue to restore the legacy fittings. A saved motion preference can follow the system, reduce movement or restore full movement.
+
+- Price a mastered offline job from the matching rig and route sample so a faster historical fitting cannot inflate its rate. On a guided descent, retain the last observed world position when the selected creature leaves the camera. Update that position on the next sighting.

@@ -1,4 +1,5 @@
-import { gameKey, keyLabel, useInputSettings } from './input-settings.js'
+import { controlHints } from './control-hints.js'
+import { reduceMotion, gameKey, keyLabel, useInputSettings } from './input-settings.js'
 import { fieldLoadout } from './field-kit.js'
 import { chaseLoadout, whiteEel } from './chase-items.js'
 import { forgeOpen } from './town.js'
@@ -27,8 +28,8 @@ const travel = button('travel'), guide = element<HTMLSelectElement>('guide')
 const motion = element<HTMLInputElement>('motion'), toggle = element<HTMLInputElement>('toggle')
 const chartPanel = element<HTMLDetailsElement>('chart')
 const motionQuery = matchMedia('(prefers-reduced-motion: reduce)')
-motion.checked = motionQuery.matches
-motionQuery.addEventListener('change', () => { motion.checked = motionQuery.matches })
+motion.checked = reduceMotion()
+motionQuery.addEventListener('change', () => { motion.checked = reduceMotion() })
 if (matchMedia('(max-width:680px)').matches) chartPanel.open = false
 button('retry').onclick = () => location.reload()
 
@@ -71,6 +72,22 @@ async function start() {
   element('practice-rig-label').hidden = !practice
   const savedPractice = practice ? await createProfileStore().peek().catch(() => undefined) : undefined
   if (savedPractice) useInputSettings(savedPractice.settings)
+  let controls = controlHints()
+  function syncControlHints() {
+    controls = controlHints()
+    stage.setAttribute('aria-label','Cavern. Drag to steer or use ' + controls.steer + '. Hold ' + controls.reel + ' after latching to reel.')
+    stage.setAttribute('aria-keyshortcuts',controls.steerKeys + ' ' + controls.reel)
+    reel.setAttribute('aria-keyshortcuts',controls.reel)
+    pause.setAttribute('aria-keyshortcuts','Escape')
+    button('lantern').setAttribute('aria-keyshortcuts',controls.lamp)
+    button('utility').setAttribute('aria-keyshortcuts',controls.primary)
+    button('utility-two').setAttribute('aria-keyshortcuts',controls.second)
+    chartPanel.querySelector('summary')?.setAttribute('aria-keyshortcuts',controls.chart)
+    element('controls-help').textContent = 'Drag to steer or use ' + controls.steer + '. Once latched, lift and press again to pull. Slide sideways while pulling, or hold ' + controls.reel + ' with ' + controls.swing + ' to swing. Release to ease tension.'
+    element('keys-help').textContent = controls.reel + ' reels, ' + controls.chart + ' opens the chart, and Escape pauses.'
+    element('lantern-help').textContent = controls.lamp + ' dims or brightens the lantern. Dim light lasts longer and attracts the Ember Wisp, but shortens bite warnings. Fork Landing can repair the chain and refill the lantern once per survey.'
+  }
+  syncControlHints()
   if (savedPractice) practiceRig.add(new Option('My workshop rig', 'saved'))
   for (const preset of buildPresets.filter(p => p.id !== 'starter')) practiceRig.add(new Option(preset.name, preset.id))
   const requested = options.has('seed') ? Number(options.get('seed')) : NaN
@@ -99,6 +116,7 @@ async function start() {
   }
   let run = createDiveRun(seed, [], tuning)
   let state = run.snapshot(), before = state
+  let lastGuidedPosition:Point|undefined
   let paused = false, guiding = '', lastSteer = { x: 0, y: 0 }, lastSwing = 0
   let held = false, pressedSpace = false
   let pointer: { id: number, owner: HTMLElement, role: 'steer' | 'reel', point: Point, startX: number } | null = null
@@ -299,6 +317,8 @@ async function start() {
   travel.onclick = () => {
     if (!canPlay() || paused || state.phase !== 'steering' || !guide.value || pointer) return
     guiding = guide.value
+    const selected=state.targets.find(t=>t.id===guiding)
+    lastGuidedPosition=selected && {x:selected.x,y:selected.y}
     stage.focus({ preventScroll: true })
     update()
   }
@@ -397,7 +417,12 @@ async function start() {
     if (pointer?.role === 'steer') aim = renderer.screenToWorld(pointer.point)
     else if (guiding) {
       const target = state.targets.find(t => t.id === guiding)
-      if (target && inLanternLight(state, target) && renderer.visible(target)) aim = guidance(state.hook, target, state.passage?.open, state.layoutSeed, state.chaseItems?.grateOpen)
+      const seen = target && inLanternLight(state,target) && renderer.visible(target)
+      if (seen) lastGuidedPosition = {x:target.x,y:target.y}
+      // Follow the selected sighting around a bend even when the camera briefly loses it.
+      if (target && lastGuidedPosition && (seen || Math.hypot(state.hook.x-lastGuidedPosition.x,state.hook.y-lastGuidedPosition.y)>5)) {
+        aim = guidance(state.hook,lastGuidedPosition,state.passage?.open,state.layoutSeed,state.chaseItems?.grateOpen)
+      }
       if (!aim) guiding = ''
     }
     if (aim) {
@@ -542,9 +567,9 @@ async function start() {
     }
     setText(element('warning'), warnings.join(' '))
     const messages: Record<DiveSnapshot['phase'], string> = {
-      steering: guiding ? 'Guiding hook. Drag or use arrows to take over.' : 'Drag to steer, or use the arrow keys. Touch a creature to latch.',
+      steering: guiding ? 'Guiding hook. Drag or use ' + controls.steer + ' to take over.' : 'Drag to steer or use ' + controls.steer + '. Touch a creature to latch.',
       latched: 'Lift, then hold again to reel. Let up to ease tension.',
-      reeling: 'Pulling home. Slide sideways or use ← and → to swing.',
+      reeling: 'Pulling home. Slide sideways or use ' + controls.swing + ' to swing.',
       aborted: state.contact ? 'Catch released. The dive has ended.' :
         landing?.bank === vergeMooring.id ? 'Returned to Fork Landing.' : 'Returned to the surface.', escaped: 'The catch slipped away.',
       deflected: 'The hook glanced off armor.', broken: state.contact ? 'Chain integrity depleted.' : 'The Chain-Eater bit through your empty line.',
@@ -620,6 +645,8 @@ async function start() {
         }
       },
       launch(profile, bellRide) {
+        useInputSettings(profile.settings)
+        syncControlHints()
         assistProfile = profile
         const saved = profile.survey!
         nessaTeaching = profile.tutorial !== 'dismissed' && !profile.rewards.some(r => r.item.provenance.species === 'wisp')

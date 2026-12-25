@@ -28,6 +28,7 @@ export interface MooringJob {
   started: number
   limits: JobLimits
   pulls: number[]
+  sampleJob?: string
   secondsPerCatch: number
   stopped?: { at: number, reason: Stop }
   claimed?: true
@@ -112,9 +113,11 @@ export function startMooringJob(p: Profile, mode: MooringJob['mode'], priority: 
   const rig = mode === 'offline' ? { ...measured!.rig } : applyPassives(fitted, p.passives)
   requireField(target !== 'shardback' || p.priedShell || rig.penetration >= 2, 'Fit a piercing hook for the Shardback line')
   const job: MooringJob = {
-    id: 'mooring-' + (jobs(p).length + 1), mode, target, seed: knowledge.seeds[target], rig,
-    passage: Boolean(p.openPassage), pried: Boolean(p.priedShell), started: Math.max(clockFloor(p), now), limits: { ...limits },
-    pulls: [], secondsPerCatch: mode === 'offline' ? measuredRate(jobs(p), target) : 0
+    id: 'mooring-' + (jobs(p).length + 1), mode, target, seed: mode === 'offline' ? measured!.seed : knowledge.seeds[target], rig,
+    passage: mode === 'offline' ? measured!.passage : Boolean(p.openPassage),
+    pried: mode === 'offline' ? measured!.pried : Boolean(p.priedShell), started: Math.max(clockFloor(p), now), limits: { ...limits },
+    pulls: [], ...(mode === 'offline' && {sampleJob:measured!.id}),
+    secondsPerCatch: mode === 'offline' ? measuredRate([measured!], target) : 0
   }
   return { ...p, endgame: { ...p.endgame, jobs: [...jobs(p), job] } }
 }
@@ -183,9 +186,12 @@ export function validateEndgame(p: Profile) {
     if (job.mode === 'offline') {
       const measured = jobs(p).slice(0, i).reverse().find(prev => prev.mode === 'queue' && prev.target === job.target && prev.pulls.length)
       requireField(measured && Object.keys(baseDiveRig).every(k => job.rig[k as keyof typeof baseDiveRig] === measured.rig[k as keyof typeof baseDiveRig]), 'Unmeasured offline loadout')
-      requireField(!job.pulls.length && job.secondsPerCatch > 0 && job.secondsPerCatch === measuredRate(jobs(p).slice(0, i), job.target) &&
+      requireField(job.sampleJob === undefined || (job.sampleJob === measured.id && job.seed === measured.seed &&
+        job.passage === measured.passage && job.pried === measured.pried), 'Offline sample does not match this route')
+      const samples = job.sampleJob === undefined ? jobs(p).slice(0,i) : [measured]
+      requireField(!job.pulls.length && job.secondsPerCatch > 0 && job.secondsPerCatch === measuredRate(samples,job.target) &&
         (job.claimed === undefined || (job.claimed === true && job.stopped)) && (!historical || job.claimed), 'Invalid offline receipt')
-    } else requireField(job.secondsPerCatch === 0 && job.claimed === undefined, 'Invalid active line')
+    } else requireField(job.sampleJob === undefined && job.secondsPerCatch === 0 && job.claimed === undefined, 'Invalid active line')
   }
   requireField(mooringEarnings(p).crate <= crateSize, 'Overflow crate exceeded')
 }
