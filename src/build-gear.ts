@@ -45,7 +45,12 @@ export const surveyUniques: readonly Part[] = [
   { id: 'last-light', name: 'Anchor of the Last Light', slot: 'relic', rule: 8, effects: { steerSpeed: -5 }, description: 'Survive one lethal wear or bite hit per deployment at 1 integrity and vent all tension. The anchor slows steering.' },
   { id: 'fathom-bell', name: 'Fathom Bell', slot: 'relic', rule: 16, effects: { reach: 40 }, description: 'Release during a lunge or bite for +30 tension relief/s. The sounding line extends reach.' },
 ]
-const parts = new Map([...surveyBases, ...surveyUniques].map(part => [part.id, part]))
+export const regionalParts: readonly Part[] = [
+  { id: 'maw-spring', name: 'Maw Spring', slot: 'winch', rule: 16,
+    description: 'A spring wound from the Mawspawn mantle. Haul faster and shed extra strain when releasing through a surge.',
+    effects: { reelSpeed: 18, tensionLoad: 2 } },
+]
+const parts = new Map([...surveyBases, ...surveyUniques, ...regionalParts].map(part => [part.id, part]))
 export function surveyPart(id: string): Part {
   const part = parts.get(id)
   if (!part) throw new Error('Unknown survey part ' + id)
@@ -63,16 +68,16 @@ export function describeBuildPart(id: string) {
 export function starterBuildLoadout(): BuildLoadout {
   return { hook: 'standard', chain: 'standard', winch: 'standard', core: 'standard', relic: 'standard' }
 }
-export function buildChoices(slot: BuildSlot) {
+export function buildChoices(slot: BuildSlot, earned: readonly string[] = []) {
   return [{ id: 'standard', name: 'Standard', description: describeBuildPart('standard') },
-    ...surveyBases.filter(part => part.slot === slot).map(part => ({
+    ...[...surveyBases, ...regionalParts.filter(p => earned.includes(p.id))].filter(part => part.slot === slot).map(part => ({
       id: part.id, name: part.name, description: describeBuildPart(part.id),
     }))]
 }
 export function validateBuildLoadout(value: unknown): asserts value is BuildLoadout {
   requireField(record(value) && Object.keys(value).length === buildSlots.length, 'Invalid build loadout')
   for (const slot of buildSlots) {
-    requireField(value[slot] === 'standard' || surveyBases.some(p => p.slot === slot && p.id === value[slot]), 'Invalid build ' + slot)
+    requireField(value[slot] === 'standard' || [...surveyBases, ...regionalParts].some(p => p.slot === slot && p.id === value[slot]), 'Invalid build ' + slot)
   }
 }
 

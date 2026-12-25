@@ -1,9 +1,10 @@
-import { copyFile } from 'node:fs/promises';
+import { copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { verifyDiveRecordings } from './dive-replay.mjs';
 
 verifyDiveRecordings();
 
-for (const asset of ['cast.html', 'dive.html', 'dive.css', 'style.css', 'shaft.svg', 'wisp.svg', 'hook.svg', 'gutfin.svg', 'shardback.svg', 'chain-eater.svg']) {
+for (const asset of ['breach.mp3', 'town-winch.webp', 'verge-wisp.webp', 'brass-hook.webp', 'verge-shale.webp', 'cast.html', 'dive.html', 'dive.css', 'style.css', 'shaft.svg', 'wisp.svg', 'hook.svg', 'gutfin.svg', 'shardback.svg', 'chain-eater.svg']) {
   await copyFile(asset, `dist/${asset}`);
 }
 await copyFile('dive.html', 'dist/index.html');
@@ -12,3 +13,17 @@ await copyFile('node_modules/phaser/dist/phaser.min.js', 'dist/phaser-vendor.js'
 await copyFile('node_modules/@dimforge/rapier2d-compat/dist/rapier.mjs', 'dist/rapier-vendor.js');
 await copyFile('node_modules/@dimforge/rapier2d-compat/LICENSE', 'dist/rapier-LICENSE.txt');
 await copyFile('node_modules/phaser/LICENSE.md', 'dist/phaser-LICENSE.txt');
+
+await copyFile('node_modules/pixi.js/LICENSE', 'dist/pixi-LICENSE.txt');
+const version = JSON.parse(await readFile('package.json', 'utf8')).version;
+const files = (await readdir('dist')).filter(name => /[.](html|js|css|svg|webp|mp3|txt)$/.test(name)).sort();
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const entries = await Promise.all(files.map(async file => ({ file, sha256: hash(await readFile('dist/' + file)) })));
+const build = version + '-' + hash(JSON.stringify(entries)).slice(0, 12);
+for (const name of ['dive.html', 'index.html']) {
+  const path = 'dist/' + name;
+  const html = (await readFile(path, 'utf8')).replace('data-build-id>development build', 'data-build-id>' + build);
+  await writeFile(path, html);
+  entries.find(entry => entry.file === name).sha256 = hash(html);
+}
+await writeFile('dist/build-manifest.json', JSON.stringify({ build, saveSchema: 3, files: entries }, null, 2));

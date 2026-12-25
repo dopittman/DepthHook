@@ -33,7 +33,7 @@ const statNames = {
   reach: 'cast reach', penetration: 'penetration', hookPower: 'hook power',
 }
 type Stat = keyof typeof statNames
-const affixes = {
+export const affixes = {
   swift: { slot: 'winch', stat: 'reelSpeed', min: 1, max: 3 },
   geared: { slot: 'winch', stat: 'reelSpeed', min: 2, max: 4 },
   extended: { slot: 'winch', stat: 'reach', min: 10, max: 40 },

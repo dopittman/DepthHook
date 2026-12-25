@@ -15,22 +15,27 @@ export function routeLength(points: readonly Point[]) {
   return length
 }
 
-function tightened(points: readonly Point[], end: Point, passageOpen: boolean, layoutSeed?: number): ChainRoute {
+type Visible = (a: Point, b: Point) => boolean
+function tightened(points: readonly Point[], end: Point, visible: Visible): ChainRoute {
   // Remove a bend only when the adjacent upstream segment can see the new
   // endpoint. This unwinds a retraced corner without shortcutting an island.
   let count = points.length
-  while (count >= 2 && clearSegment(points[count - 2], end, hookRadius, passageOpen, layoutSeed)) count--
+  while (count >= 2 && visible(points[count - 2], end)) count--
   const result = points.slice(0, count)
   if (distance(result[count - 1], end) > 0) result.push(end)
   return { points: result, length: routeLength(result) }
 }
 
-export function extendRoute(route: ChainRoute, destination: Point, reach: number, passageOpen = false, layoutSeed?: number) {
+export function extendRoute(route: ChainRoute, destination: Point, reach: number, passageOpen = false, layoutSeed?: number, grateOpen = false) {
+  return extendRouteIn(route, destination, reach, (a, b) => clearSegment(a, b, hookRadius, passageOpen, layoutSeed, grateOpen))
+}
+
+export function extendRouteIn(route: ChainRoute, destination: Point, reach: number, visible: Visible) {
   const start = route.points.at(-1)!
-  if (distance(start, destination) === 0 || !clearSegment(start, destination, hookRadius, passageOpen, layoutSeed)) {
+  if (distance(start, destination) === 0 || !visible(start, destination)) {
     return { route, atReach: false }
   }
-  const candidate = tightened(route.points, destination, passageOpen, layoutSeed)
+  const candidate = tightened(route.points, destination, visible)
   if (candidate.points.length > maxRoutePoints) return { route, atReach: false }
   if (candidate.length <= reach) return { route: candidate, atReach: false }
 
@@ -39,7 +44,7 @@ export function extendRoute(route: ChainRoute, destination: Point, reach: number
   let lo = 0, hi = 1, valid = route
   for (let i = 0; i < 20; i++) {
     const t = (lo + hi) / 2
-    const probe = tightened(route.points, between(start, destination, t), passageOpen, layoutSeed)
+    const probe = tightened(route.points, between(start, destination, t), visible)
     if (probe.length <= reach && probe.points.length <= maxRoutePoints) {
       valid = probe
       lo = t

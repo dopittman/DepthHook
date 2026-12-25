@@ -1,4 +1,6 @@
-import { inventoryItems } from './token-exchange.js'
+import { whiteEel, canBankWhiteEel, hasCandle } from './chase-items.js'
+import { distributeBulk } from './town.js'
+import { inventoryItems, rawInventoryItems } from './token-exchange.js'
 import { orderUnlocked, satisfiesObjective, vergeOrders, type Order } from './verge-orders.js'
 import { validateBuildLoadout, type BuildLoadout } from './build-gear.js'
 import { fullLantern, isLanternState, type LanternState } from './lantern.js'
@@ -116,16 +118,24 @@ export function serviceSurvey(profile: Profile, attemptId: string, dimmed: boole
   } }
 }
 
+export function nextSurveySeed(profile: Profile, seed: number) {
+  requireField(count(seed) && seed <= maxSeed, 'Invalid survey seed')
+  const used = new Set(profile.surveyHistory.map(s => s.seed))
+  if (profile.survey) used.add(profile.survey.seed)
+  while (used.has(seed)) seed = (seed + 1) >>> 0
+  return seed
+}
+
 export function beginSurvey(profile: Profile, seed: number, rig = profile.workshopRig ?? starterRig, modifier: ContractModifier = 'standard', start: DiveBank = 'town', order: Order = 'survey'): Profile {
   if (profile.survey?.status === 'active') return profile
+  requireField(!profile.campaign?.active, 'Finish the active expedition first')
   requireField(profile.contract?.status !== 'active', 'Finish the active cast contract first')
   requireField(count(seed) && seed <= maxSeed, 'Invalid survey seed')
   requireField(Object.hasOwn(contractModifiers, modifier), 'Unknown survey modifier')
   requireField(Object.hasOwn(vergeOrders, order) && orderUnlocked(profile, order), 'Order unavailable')
   validateRig(rig)
   const surveyHistory = profile.survey ? [...profile.surveyHistory, profile.survey] : profile.surveyHistory
-  const usedSeeds = new Set(surveyHistory.map(survey => survey.seed))
-  while (usedSeeds.has(seed)) seed = (seed + 1) >>> 0
+  seed = nextSurveySeed(profile, seed)
   const id = 'survey-' + (surveyHistory.length + 1)
   return {
     ...profile, surveyHistory,
@@ -153,7 +163,7 @@ export function settleSurvey(profile: Profile, attemptId: string, outcome: 'haul
     return { ...profile, survey: { ...survey, failures: survey.failures + 1, equipmentLocked: false, attemptId: nextId } }
   }
   requireField(outcome === 'hauled', 'Unknown survey outcome')
-  const target = [...verge.creatures, emberWisp].find(creature => creature.id === targetId)
+  const target = [...verge.creatures, emberWisp, whiteEel].find(creature => creature.id === targetId)
   requireField(target, 'Unknown survey catch')
   const alreadyBanked = caughtSpecimens(survey.captures)
   if (alreadyBanked.some(capture => capture.targetId === targetId)) return profile
@@ -172,22 +182,23 @@ export function settleSurvey(profile: Profile, attemptId: string, outcome: 'haul
     const core = profile.rewards.find(r => r.item.id === profile.equipped.core)?.item
     requireField((core?.baseId ?? survey.loadout?.core) === 'hollow-core', 'A spectral core is required for an echo')
     if (core) capture.echoCoreItem = core.id
-    const echo = [...verge.creatures, emberWisp].find(candidate => candidate.id === echoTargetId)
+    const echo = [...verge.creatures, emberWisp, whiteEel].find(candidate => candidate.id === echoTargetId)
     requireField(echo?.species === 'wisp' && echo.id !== targetId &&
       !alreadyBanked.some(entry => entry.targetId === echo.id), 'Invalid echo catch')
     capture.echo = { targetId: echo.id, species: echo.species, transactionId: receipt(survey.id, echo.id) }
   }
+  if (target.id === whiteEel.id) requireField(!hasCandle(profile) && canBankWhiteEel(profile, survey.id, attempt), 'White Eel is unavailable')
   const captures = [...survey.captures, capture]
   const completed = objectivesMet(survey, captures)
   const rewards = caughtSpecimens([capture]).map((entry, i) =>
     rollSurveyReward(source(survey, entry, i === 0 && profile.banked.length === 0, attempt)))
-  return {
+  return distributeBulk({
     ...profile, rewards: [...profile.rewards, ...rewards], banked: [...profile.banked, ...rewards.map(r => r.transactionId)],
     survey: {
       ...survey, captures, integrity, origin, lantern: savedLantern(survey, state), equipmentLocked: false, attemptId: completed ? attemptId : nextId,
       status: completed ? 'completed' : 'active',
     },
-  }
+  })
 }
 
 export function severSurvey(profile: Profile, attemptId: string): Profile {
@@ -247,7 +258,7 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
       previousAttempt = capture.attempt
       let limit = previousIntegrity
       if (capture.recoveryItem !== undefined) {
-        const part = inventoryItems(profile, bankIndex).find(item => item.id === capture.recoveryItem)
+        const part = rawInventoryItems(profile, bankIndex).find(item => item.id === capture.recoveryItem)
         requireField(part, 'Invalid recovery item')
         limit = bankIntegrityLimit(limit, capture.species, part.baseId)
         requireField(limit > previousIntegrity, 'Incompatible recovery item')
@@ -262,7 +273,7 @@ export function validateSurveyLedger(profile: Profile, bankIndex: number) {
         } else requireField(survey.loadout?.core === 'hollow-core', 'Missing spectral core fitting')
       }
       for (const entry of caughtSpecimens([capture])) {
-        requireField(!seen.has(entry.targetId) && [...verge.creatures, emberWisp].some(target =>
+        requireField(!seen.has(entry.targetId) && [...verge.creatures, emberWisp, whiteEel].some(target =>
           target.id === entry.targetId && target.species === entry.species), 'Invalid survey catch')
         requireField(entry.transactionId === receipt(survey.id, entry.targetId) &&
           profile.banked[bankIndex] === entry.transactionId, 'Invalid survey receipt')

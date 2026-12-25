@@ -3,13 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const site = new URL('../dist/', import.meta.url);
-const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
+const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webp: 'image/webp', mp3: 'audio/mpeg', json: 'application/json', txt: 'text/plain; charset=utf-8' };
 
 export async function serve(port = 0, host = '127.0.0.1') {
   const server = createServer(async (request, response) => {
     let path = request.url.split('?', 1)[0];
     if (path === '/') path = '/index.html';
-    const asset = /^\/([\w-]+\.(html|js|css|svg))$/.exec(path);
+    const asset = /^\/([\w-]+\.(html|js|css|svg|webp|mp3|json|txt))$/.exec(path);
     if (asset) {
       try {
         const body = await readFile(new URL(asset[1], site));
@@ -27,7 +27,7 @@ export async function serve(port = 0, host = '127.0.0.1') {
   return server;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const host = process.env.GRAVEHOOK_HOST ?? '127.0.0.1';
   const server = await serve(Number(process.env.PORT ?? 4173), host);
   console.log(`Gravehook is running at http://${host}:${server.address().port}/`);

@@ -1,3 +1,4 @@
+import { craftedInventory } from './crafting.js'
 import { surveyPart, surveyUniques } from './build-gear.js'
 import type { Profile } from './contract.js'
 import { count, record, requireField } from './profile-definitions.js'
@@ -33,7 +34,7 @@ export function validateExchanges(profile: Profile) {
   }
 }
 
-export function inventoryItems(profile: Profile, beforeHaul = profile.rewards.length): Reward['item'][] {
+export function rawInventoryItems(profile: Profile, beforeHaul = profile.rewards.length): Reward['item'][] {
   const drops = profile.rewards.slice(0, beforeHaul).map(r => r.item)
   for (const entry of profile.exchanges ?? []) {
     if (entry.afterHauls > beforeHaul) continue
@@ -44,4 +45,8 @@ export function inventoryItems(profile: Profile, beforeHaul = profile.rewards.le
         transactionId: id, seed: 0, first: false } })
   }
   return drops
+}
+
+export function inventoryItems(profile: Profile) {
+  return craftedInventory(profile, rawInventoryItems(profile))
 }

@@ -8,11 +8,12 @@
   },
   "scripts": {
     "build": "tsc && node scripts/copy-assets.mjs",
+    "package:mac": "npm run build && node scripts/package-mac.mjs",
     "start": "npm run build && node scripts/serve.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
     "replay": "npm run build && node scripts/dive-replay.mjs",
     "check:cast": "npm run build && node scripts/replay.mjs && node scripts/browser-check.mjs && node scripts/practice-check.mjs",
-    "check": "npm test && node scripts/dive-check.mjs && node scripts/store-check.mjs && node scripts/survey-check.mjs && node scripts/mooring-check.mjs && node scripts/build-check.mjs && node scripts/orders-check.mjs"
+    "check": "npm test && node scripts/dive-check.mjs && node scripts/store-check.mjs && node scripts/survey-check.mjs && node scripts/mooring-check.mjs && node scripts/build-check.mjs && node scripts/orders-check.mjs && node scripts/progression-check.mjs && node scripts/assist-check.mjs && node scripts/town-check.mjs && node scripts/chase-check.mjs && node scripts/save-files-check.mjs"
   },
   "devDependencies": {
     "playwright": "1.66.1",

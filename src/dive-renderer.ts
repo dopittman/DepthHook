@@ -1,7 +1,9 @@
+import { whiteEel } from './chase-items.js'
+import { oddaRubble } from './town.js'
 import type PhaserAPI from 'phaser'
 import type { Point } from './domain.js'
 import type { DiveSnapshot } from './dive.js'
-import { cavernRows, emberWisp, verge, vergeMooring, weakPassage } from './cavern.js'
+import { cavernRows, emberWisp, verge, vergeMooring, hollowPassage, jawGrate, weakPassage } from './cavern.js'
 import { tracePath } from './phaser.js'
 import { waterCurrent } from './hook-physics.js'
 import { underwaterPose } from './underwater.js'
@@ -48,9 +50,9 @@ function makeLanternLight(scene: PhaserAPI.Scene) {
   }
 }
 
-function terrain(scene: PhaserAPI.Scene, layoutSeed?: number) {
+function terrain(scene: PhaserAPI.Scene, layoutSeed?: number, grateOpen = false) {
   const ink = scene.make.graphics()
-  const rows = cavernRows(layoutSeed)
+  const rows = cavernRows(layoutSeed, grateOpen)
   const { tileSize: size, width, height, origin } = verge
   ink.fillStyle(0x182929).fillRect(0, 0, width, height)
   for (let row = 0; row < rows.length; row++) {
@@ -105,13 +107,22 @@ function terrain(scene: PhaserAPI.Scene, layoutSeed?: number) {
   }
   ink.generateTexture('verge-terrain', width, height)
   ink.destroy()
+  const surface = scene.textures.get('verge-terrain') as PhaserAPI.Textures.CanvasTexture
+  const ctx = surface.getContext(), shale = scene.textures.get('shale').getSourceImage() as HTMLImageElement
+  ctx.save()
+  ctx.globalAlpha = .65
+  rows.forEach((row, y) => [...row].forEach((cell, x) => {
+    if (cell === '#') ctx.drawImage(shale, (x % 4) * 96, (y % 4) * 96, 96, 96, x * size + 2, y * size + 2, size - 4, size - 4)
+  }))
+  ctx.restore()
+  surface.refresh()
   return scene.add.image(0, 0, 'verge-terrain').setOrigin(0).setDepth(-1)
 }
 
-function drawCurrents(ink: PhaserAPI.GameObjects.Graphics, origin: Point, width: number, height: number, tick: number, reduced: boolean, layoutSeed?: number) {
+function drawCurrents(ink: PhaserAPI.GameObjects.Graphics, origin: Point, width: number, height: number, tick: number, reduced: boolean, layoutSeed?: number, grateOpen = false) {
   ink.clear()
   const { tileSize } = verge
-  const rows = cavernRows(layoutSeed)
+  const rows = cavernRows(layoutSeed, grateOpen)
   const endRow = Math.min(rows.length, Math.ceil((origin.y + height) / tileSize))
   const endCol = Math.min(rows[0].length, Math.ceil((origin.x + width) / tileSize))
   for (let row = Math.floor(origin.y / tileSize); row < endRow; row++) {
@@ -171,9 +182,10 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
     script.onerror = () => reject(new Error('Phaser could not load'))
     document.head.append(script)
   })
-  const images = await Promise.all(['hook', 'wisp', 'gutfin', 'shardback', 'chain-eater'].map(async id => {
+  const images = await Promise.all(['hook', 'wisp', 'gutfin', 'shardback', 'chain-eater', 'shale'].map(async id => {
     const image = new Image()
-    image.src = './' + id + '.svg'
+    const art: Record<string, string> = { hook: 'brass-hook.webp', wisp: 'verge-wisp.webp', shale: 'verge-shale.webp' }
+    image.src = './' + (art[id] ?? id + '.svg')
     await image.decode()
     return { id, image }
   }))
@@ -182,7 +194,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
       create() {
         try {
           for (const { id, image } of images) this.textures.addImage(id, image)
-          let background = terrain(this), layoutSeed: number | undefined
+          let background = terrain(this), layoutSeed: number | undefined, grateOpen = false
           const passage = this.add.graphics()
           let lastPassage: boolean | undefined
           const currents = this.add.graphics()
@@ -191,11 +203,11 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             fontFamily: 'Georgia, serif', fontSize: '12px', color: '#f1dfbc', backgroundColor: '#1c2825', padding: { x: 4, y: 1 },
           }).setOrigin(.5, 0)
           const drawLight = makeLanternLight(this)
-          const sprites = new Map<string, PhaserAPI.GameObjects.Image>([...verge.creatures, emberWisp].map(target => [
+          const sprites = new Map<string, PhaserAPI.GameObjects.Image>([...verge.creatures, emberWisp, whiteEel].map(target => [
             target.id, this.add.image(target.x, target.y, target.species).setDisplaySize(target.radius * 2, target.radius * 2)
           ]))
           const marks = this.add.graphics()
-          const hook = this.add.image(verge.origin.x, verge.origin.y, 'hook')
+          const hook = this.add.image(verge.origin.x, verge.origin.y, 'hook').setDisplaySize(15, 21)
           const camera = this.cameras.main.setOrigin(0, 0)
           let origin = { x: 0, y: 0 }, zoom = 1, width = 0, height = 0
           let previousHook: Point | undefined
@@ -213,11 +225,12 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
           }
           queueMicrotask(() => this.game.loop.sleep())
           resolve({ worldToScreen, screenToWorld, visible, draw: (state, reduced, ridingBell) => {
-            if (layoutSeed !== state.layoutSeed) {
+            if (layoutSeed !== state.layoutSeed || grateOpen !== Boolean(state.chaseItems?.grateOpen)) {
+              grateOpen = Boolean(state.chaseItems?.grateOpen)
               layoutSeed = state.layoutSeed
               background.destroy()
               this.textures.remove('verge-terrain')
-              background = terrain(this, layoutSeed)
+              background = terrain(this, layoutSeed, grateOpen)
             }
             const resized = width !== host.clientWidth || height !== host.clientHeight
             if (resized) {
@@ -249,7 +262,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               if (lastPassage === undefined) passage.clear()
               else drawPassage(passage, lastPassage)
             }
-            drawCurrents(currents, origin, w, h, state.tick, reduced, layoutSeed)
+            drawCurrents(currents, origin, w, h, state.tick, reduced, layoutSeed, grateOpen)
             drawLight(focus, state.lantern?.radius)
             landing.clear()
             landingLabel.setVisible(Boolean(state.mooring))
@@ -272,10 +285,37 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               tracePath(marks.lineStyle(3, 0x151d1b), chain).strokePath()
               tracePath(marks.lineStyle(1.6, tension > 75 ? 0xf08e66 : 0xd3a776), chain).strokePath()
             }
+            if (state.chaseItems?.jaw && inLanternLight(state, hollowPassage)) {
+              const { x, y } = hollowPassage
+              marks.lineStyle(3, 0x86cec3).strokeRoundedRect(x - 13, y - 20, 26, 38, 7)
+              marks.lineBetween(x - 7, y + 3, x, y + 9).lineBetween(x, y + 9, x + 7, y + 3)
+            }
+            if (state.chaseItems && !grateOpen) {
+              marks.lineStyle(2, 0x9a8f70)
+              for (let i = 5; i < jawGrate.width; i += 8) marks.lineBetween(jawGrate.x + i, jawGrate.y, jawGrate.x + i, jawGrate.y + 12)
+
+            }
+            if (state.rescue && !state.rescue.arrived && !ridingBell) {
+              const site = state.rescue.carrying ? state.hook : oddaRubble
+              if (inLanternLight(state, site)) {
+                const { x, y } = site
+                marks.fillStyle(0xdec097).fillCircle(x - 6, y - 8, 3)
+                marks.lineStyle(2, 0xe7ad6d).lineBetween(x - 6, y - 4, x - 5, y + 4)
+                if (!state.rescue.carrying) {
+                  marks.fillStyle(0x6f7468).fillTriangle(x - 20, y + 7, x - 10, y - 5, x, y + 7)
+                  marks.fillTriangle(x - 2, y + 7, x + 6, y - 3, x + 18, y + 7)
+                }
+              }
+            }
             for (const sprite of sprites.values()) sprite.setVisible(false)
             for (const t of state.targets) {
               if (ridingBell || !inLanternLight(state, t)) continue
-              sprites.get(t.id)?.setPosition(t.x, t.y).setVisible(true)
+              const sprite = sprites.get(t.id)!
+              const pulling = state.contact?.targetId === t.id
+              const pulse = reduced ? 0 : Math.sin(state.tick / (state.threat ? 3 : 12))
+              sprite.setPosition(t.x, t.y).setVisible(true).setRotation(reduced ? 0 : pulse * (pulling ? .09 : .035))
+              sprite.setDisplaySize(t.radius * (2 + .04 * pulse), t.radius * (2 - .04 * pulse))
+              if (t.id === whiteEel.id) sprite.setTint(0xfff3db).setDisplaySize(35, 12)
               if (t.id === emberWisp.id) {
                 marks.lineStyle(1, 0xffb365, .8).strokeCircle(t.x, t.y, t.radius + 2)
                 marks.fillStyle(0xffb365).fillCircle(t.x, t.y - t.radius - 6, 2)
@@ -306,16 +346,17 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
 export function makeChart(canvas: HTMLCanvasElement) {
   const context = canvas.getContext('2d')!
   const { tileSize, origin } = verge
-  let layoutSeed: number | undefined
+  let layoutSeed: number | undefined, grateOpen = false
   const explored = new Set<number>()
   let lastKey = ''
   return {
     reset() { explored.clear(); lastKey = '' },
     draw(state: DiveSnapshot) {
       if (layoutSeed !== state.layoutSeed) { explored.clear(); lastKey = ''; layoutSeed = state.layoutSeed }
-      const rows = cavernRows(layoutSeed)
+      grateOpen = Boolean(state.chaseItems?.grateOpen)
+      const rows = cavernRows(layoutSeed, grateOpen)
       const col = Math.floor(state.hook.x / tileSize), row = Math.floor(state.hook.y / tileSize)
-      const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length, state.mooring?.open, state.lantern?.radius, state.passage?.open].join('/')
+      const key = [Math.round(state.hook.x), Math.round(state.hook.y), state.phase, state.route.length, state.mooring?.open, state.lantern?.radius, state.passage?.open, grateOpen].join('/')
       if (key === lastKey) return
       lastKey = key
       const cols = rows[0].length

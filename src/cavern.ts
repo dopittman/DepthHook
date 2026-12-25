@@ -33,6 +33,7 @@ function center(col: number, row: number): Point {
 function creature(id: Species, col: number, row: number, radius: number) {
   return { id, species: id, ...center(col, row), radius }
 }
+export const hollowPassage = { ...center(6, 17), radius: 34 }
 export const vergeMooring = { id: 'fork-landing', name: 'Fork Landing', ...center(11, 5), radius: 28 } as const
 export const emberWisp = { ...creature('wisp', 2, 8, 15), id: 'ember-wisp' } as const
 export const verge = {
@@ -42,6 +43,7 @@ export const verge = {
     creature('shardback', 11, 9, 24), creature('chain-eater', 8, 18, 32)],
 }
 // A fractured vertical seam through the central masonry island.
+export const jawGrate = { x: 7 * tileSize, y: 6 * tileSize, width: tileSize, height: 5 * tileSize }
 export const weakPassage = { x: 8 * tileSize, y: 6 * tileSize, width: tileSize, height: 5 * tileSize }
 function inPassage(col: number, row: number) {
   const y = row * tileSize
@@ -65,7 +67,7 @@ const throat: Link[] = [
   [[7, 9], [7, 8], [7, 7]], [[8, 10], [9, 9], [8, 9]],
 ]
 const layouts = new Map<number, readonly string[]>()
-export function cavernRows(layoutSeed?: number): readonly string[] {
+function baseRows(layoutSeed?: number): readonly string[] {
   if (layoutSeed === undefined || layoutSeed === 42) return rows
   // Eight bits select four authored pieces; the cache holds at most 256 maps.
   const kit = Math.imul(layoutSeed, 2654435761) >>> 24
@@ -84,8 +86,18 @@ export function cavernRows(layoutSeed?: number): readonly string[] {
   layouts.set(kit, result)
   return result
 }
-function openCell(terrain: readonly string[], col: number, row: number, passageOpen: boolean) {
-  return terrain[row]?.[col] === '.' || (passageOpen && inPassage(col, row))
+const openedGrates = new WeakMap<readonly string[], readonly string[]>()
+export function cavernRows(layoutSeed?: number, grateOpen = false): readonly string[] {
+  const terrain = baseRows(layoutSeed)
+  if (!grateOpen) return terrain
+  let opened = openedGrates.get(terrain)
+  if (!opened) {
+    const col = jawGrate.x / tileSize
+    opened = Object.freeze(terrain.map((row, i) => i * tileSize >= jawGrate.y && i * tileSize < jawGrate.y + jawGrate.height ?
+      row.slice(0, col) + '.' + row.slice(col + 1) : row))
+    openedGrates.set(terrain, opened)
+  }
+  return opened
 }
 type Rock = Point & { fractured: boolean }
 const walls = new WeakMap<readonly string[], Rock[]>()
@@ -101,10 +113,10 @@ function rocksFor(terrain: readonly string[]) {
 
 // Clip against rock expanded by the hook's clearance on each axis. Touching
 // the expanded boundary is permitted so a hook can slide along a flat wall.
-function crossesRock(a: Point, b: Point, x: number, y: number, radius: number) {
+function crossesRock(a: Point, b: Point, x: number, y: number, radius: number, cellSize: number) {
   let entry = 0, exit = 1
   for (const [start, change, lower] of [[a.x, b.x - a.x, x], [a.y, b.y - a.y, y]]) {
-    const min = lower - radius, max = lower + tileSize + radius
+    const min = lower - radius, max = lower + cellSize + radius
     if (change === 0) {
       if (start <= min || start >= max) return false
     } else {
@@ -117,33 +129,37 @@ function crossesRock(a: Point, b: Point, x: number, y: number, radius: number) {
   return true
 }
 
-export function clearSegment(a: Point, b: Point, radius = 5, passageOpen = false, layoutSeed?: number): boolean {
+export function clearSegment(a: Point, b: Point, radius = 5, passageOpen = false, layoutSeed?: number, grateOpen = false): boolean {
+  return tileSegmentClear(cavernRows(layoutSeed, grateOpen), tileSize, a, b, radius, passageOpen ? inPassage : undefined)
+}
+
+export function tileSegmentClear(terrain: readonly string[], cellSize: number, a: Point, b: Point, radius = 5,
+  openAt?: (col: number, row: number) => boolean): boolean {
   if (![a.x, a.y, b.x, b.y, radius].every(Number.isFinite) || radius < 0) return false
   const left = Math.min(a.x, b.x) - radius, right = Math.max(a.x, b.x) + radius
   const top = Math.min(a.y, b.y) - radius, bottom = Math.max(a.y, b.y) + radius
-  if (left <= 0 || top <= 0 || right >= verge.width || bottom >= verge.height) return false
+  if (left <= 0 || top <= 0 || right >= terrain[0].length * cellSize || bottom >= terrain.length * cellSize) return false
   // Include a hair of clearance for a zero-width line so it cannot slip along
   // an internal tile seam between two solid cells.
   const pad = Math.max(radius, 0.000001)
-  const terrain = cavernRows(layoutSeed)
-  const minCol = Math.max(0, Math.floor((Math.min(a.x, b.x) - pad) / tileSize))
-  const maxCol = Math.min(rows[0].length - 1, Math.floor((Math.max(a.x, b.x) + pad) / tileSize))
-  for (let row = Math.max(0, Math.floor((Math.min(a.y, b.y) - pad) / tileSize));
-       row <= Math.min(rows.length - 1, Math.floor((Math.max(a.y, b.y) + pad) / tileSize)); row++) {
+  const minCol = Math.max(0, Math.floor((Math.min(a.x, b.x) - pad) / cellSize))
+  const maxCol = Math.min(terrain[0].length - 1, Math.floor((Math.max(a.x, b.x) + pad) / cellSize))
+  for (let row = Math.max(0, Math.floor((Math.min(a.y, b.y) - pad) / cellSize));
+       row <= Math.min(terrain.length - 1, Math.floor((Math.max(a.y, b.y) + pad) / cellSize)); row++) {
     for (let col = minCol; col <= maxCol; col++) {
-      if (!openCell(terrain, col, row, passageOpen) && crossesRock(a, b, col * tileSize, row * tileSize, pad)) return false
+      if (terrain[row][col] !== '.' && !openAt?.(col, row) && crossesRock(a, b, col * cellSize, row * cellSize, pad, cellSize)) return false
     }
   }
   return true
 }
 
-export function canOccupy(p: Point, radius = 5, passageOpen = false, layoutSeed?: number) {
-  return clearSegment(p, p, radius, passageOpen, layoutSeed)
+export function canOccupy(p: Point, radius = 5, passageOpen = false, layoutSeed?: number, grateOpen = false) {
+  return clearSegment(p, p, radius, passageOpen, layoutSeed, grateOpen)
 }
 
-export function clearance(p: Point, passageOpen = false, layoutSeed?: number) {
+export function clearance(p: Point, passageOpen = false, layoutSeed?: number, grateOpen = false) {
   let nearest = Infinity
-  for (const rock of rocksFor(cavernRows(layoutSeed))) {
+  for (const rock of rocksFor(cavernRows(layoutSeed, grateOpen))) {
     if (passageOpen && rock.fractured) continue
     const dx = Math.max(0, rock.x - p.x, p.x - rock.x - tileSize)
     const dy = Math.max(0, rock.y - p.y, p.y - rock.y - tileSize)
@@ -152,43 +168,55 @@ export function clearance(p: Point, passageOpen = false, layoutSeed?: number) {
   return Math.sqrt(nearest)
 }
 
-export function moveHook(a: Point, delta: Point, radius = 5, passageOpen = false, layoutSeed?: number): Point {
+export function moveHook(a: Point, delta: Point, radius = 5, passageOpen = false, layoutSeed?: number, grateOpen = false): Point {
+  return moveWithinWalls(a, delta, (start, end) => clearSegment(start, end, radius, passageOpen, layoutSeed, grateOpen))
+}
+
+export function moveWithinWalls(a: Point, delta: Point, visible: (start: Point, end: Point) => boolean): Point {
   const destination = { x: a.x + delta.x, y: a.y + delta.y }
-  if (clearSegment(a, destination, radius, passageOpen, layoutSeed)) return destination
+  if (visible(a, destination)) return destination
   let lo = 0, hi = 1
   for (let i = 0; i < 16; i++) {
     const t = (lo + hi) / 2
     const probe = { x: a.x + delta.x * t, y: a.y + delta.y * t }
-    if (clearSegment(a, probe, radius, passageOpen, layoutSeed)) lo = t
+    if (visible(a, probe)) lo = t
     else hi = t
   }
   const edge = { x: a.x + lo * delta.x, y: a.y + lo * delta.y }
   // Check the original segment too: the tick's two sampled endpoints must be
   // safe to interpolate and to use as the next segment of chain.
   for (const slide of [{ x: destination.x, y: edge.y }, { x: edge.x, y: destination.y }]) {
-    if (clearSegment(edge, slide, radius, passageOpen, layoutSeed) && clearSegment(a, slide, radius, passageOpen, layoutSeed)) return slide
+    if (visible(edge, slide) && visible(a, slide)) return slide
   }
   return edge
 }
 
-export function guidePath(from: Point, to: Point, passageOpen = false, layoutSeed?: number): Point[] {
-  if (!canOccupy(from, 5, passageOpen, layoutSeed) || !canOccupy(to, 5, passageOpen, layoutSeed)) return []
-  if (clearSegment(from, to, 5, passageOpen, layoutSeed)) return [{ ...to }]
-  const terrain = cavernRows(layoutSeed)
-  const columns = rows[0].length
-  const cellId = (p: Point) => Math.floor(p.y / tileSize) * columns + Math.floor(p.x / tileSize)
+export function guidePath(from: Point, to: Point, passageOpen = false, layoutSeed?: number, grateOpen = false): Point[] {
+  return tileGuidePath(cavernRows(layoutSeed, grateOpen), tileSize, from, to, passageOpen ? inPassage : undefined)
+}
+
+export function tileGuidePath(terrain: readonly string[], cellSize: number, from: Point, to: Point,
+  openAt?: (col: number, row: number) => boolean): Point[] {
+  const visible = (a: Point, b: Point) => tileSegmentClear(terrain, cellSize, a, b, 5, openAt)
+  if (!visible(from, from) || !visible(to, to)) return []
+  if (visible(from, to)) return [{ ...to }]
+  const columns = terrain[0].length
+  const cellId = (p: Point) => Math.floor(p.y / cellSize) * columns + Math.floor(p.x / cellSize)
   const start = cellId(from), end = cellId(to)
   const queue = [start], previous = new Map<number, number>([[start, -1]])
   for (let i = 0; i < queue.length && !previous.has(end); i++) {
     const id = queue[i]
     for (const next of [id - columns, id - 1, id + 1, id + columns]) {
-      if (previous.has(next) || !openCell(terrain, next % columns, Math.floor(next / columns), passageOpen)) continue
+      const col = next % columns, row = Math.floor(next / columns)
+      if (previous.has(next) || (terrain[row]?.[col] !== '.' && !openAt?.(col, row))) continue
       previous.set(next, id)
       queue.push(next)
     }
   }
   if (!previous.has(end)) return []
   const path = [{ ...to }]
-  for (let id = end; id !== -1; id = previous.get(id)!) path.push(center(id % columns, Math.floor(id / columns)))
+  for (let id = end; id !== -1; id = previous.get(id)!) {
+    path.push({ x: (id % columns + .5) * cellSize, y: (Math.floor(id / columns) + .5) * cellSize })
+  }
   return path.reverse()
 }

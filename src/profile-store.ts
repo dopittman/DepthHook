@@ -13,7 +13,7 @@ export class StaleProfileError extends Error {
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     // Prevent older clients from rolling back valid orders and equipment on recovery.
-    const request = indexedDB.open(databaseName, 5);
+    const request = indexedDB.open(databaseName, 6);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(slot)) request.result.createObjectStore(slot);
     };
@@ -94,6 +94,29 @@ function watermark(record: Stored): number {
 
 export function createProfileStore() {
   return {
+    exportFile(): Promise<unknown> {
+      return update(record => {
+        if (!record) return freshProfile()
+        const profile = readable(record.primary) ?? readable(record.backup)
+        // Keep both original copies exportable even if this build cannot decode them.
+        return profile ?? { format: 'gravehook-recovery-copies', ...record }
+      })
+    },
+    currentRevision(): Promise<number | undefined> {
+      return update(record => record && typeof record.revision === 'number' ? record.revision : undefined)
+    },
+    importFile(value: unknown, expected: number | undefined): Promise<Profile> {
+      const imported = decodeProfile(value)
+      return update((record, store) => {
+        const revision = typeof record?.revision === 'number' ? record.revision : undefined
+        if (revision !== expected) throw new StaleProfileError()
+        const saved = { ...imported, revision: advance(Math.max(imported.revision, Number.isSafeInteger(revision) ? revision! : 0)) }
+        validateProfile(saved)
+        if (record) store.put(record, 'before-import')
+        writeCheckpoint(store, saved, readable(record?.primary) ?? readable(record?.backup) ?? imported)
+        return saved
+      })
+    },
     // Practice can borrow the local rig without initializing, migrating or repairing a save.
     peek(): Promise<Profile | undefined> {
       return update(record => record ? readable(record.primary) ?? readable(record.backup) : undefined);

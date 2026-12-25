@@ -1,5 +1,5 @@
 import { buildSlots, starterBuildLoadout, surveyAffixes, surveyPart, validateBuildLoadout, type BuildLoadout, type SurveyStat } from './build-gear.js'
-import { baseDiveRig, type DiveTuning } from './dive.js'
+import { baseDiveRig, type DiveTuning } from './dive-params.js'
 import { practiceParts, starterRig, type PracticeRig, type Slot } from './practice.js'
 import { contractModifiers, type ContractModifier } from './profile-definitions.js'
 import { bossRelief, isSurveyItem, type Reward } from './rewards.js'

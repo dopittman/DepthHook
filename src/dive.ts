@@ -1,5 +1,8 @@
+import { baseDiveRig, type DiveTuning } from './dive-params.js'
+import { eelPool, whiteEel, type ChaseLoadout } from './chase-items.js'
+import { oddaRubble } from './town.js'
 import { createHookPhysics } from './hook-physics.js'
-import { canOccupy, clearance, clearSegment, emberWisp, moveHook, verge, vergeMooring } from './cavern.js'
+import { canOccupy, clearance, clearSegment, emberWisp, jawGrate, moveHook, verge, vergeMooring } from './cavern.js'
 import { firstContact, ticksPerSecond, type Point, type Species, type Threat } from './domain.js'
 import { between, distance, extendRoute, hookRadius, retractRoute, type ChainRoute } from './dive-route.js'
 import { burnLantern, isLanternState, lightRadius, type LanternState } from './lantern.js'
@@ -7,7 +10,7 @@ import { burnLantern, isLanternState, lightRadius, type LanternState } from './l
 export type DiveCommand =
   | { tick: number, type: 'steer', x: number, y: number }
   | { tick: number, type: 'swing', x: number }
-  | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' | 'dock' | 'lantern-toggle' | 'service' | 'utility' }
+  | { tick: number, type: 'abort' | 'reel-start' | 'reel-stop' | 'dock' | 'lantern-toggle' | 'service' | 'utility' | 'rescue' | 'jaw' }
 type Terminal = 'deflected' | 'aborted' | 'escaped' | 'broken' | 'hauled'
 export type DivePhase = 'steering' | 'latched' | 'reeling' | Terminal
 export type DiveTarget = Point & { id: string, species: Species, radius: number }
@@ -17,7 +20,7 @@ export type DiveEvent = {
     'mooring-reached' | 'mooring-docked' | 'mooring-serviced' | 'line-threatened' | 'line-bitten' |
     'passage-opened' | 'current-ridden' | 'chain-stabilized' | 'surge-interrupted' | 'echo-latched' | 'echo-hauled' |
     'armor-restored' | 'last-light' | 'plate-hooked' | 'plate-pried' | 'wisp-startled' |
-    'chase-started' | 'chase-evaded', targetId?: string
+    'chase-started' | 'chase-evaded' | 'rescue-started' | 'odda-rescued' | 'eel-sighted' | 'grate-opened' | 'jaw-broke-armor', targetId?: string
 }
 export type DiveSnapshot = {
   tick: number, phase: DivePhase, hook: Point, velocity: Point, targets: DiveTarget[],
@@ -28,29 +31,29 @@ export type DiveSnapshot = {
   encounter?: { kind: 'Wrestle' | 'Pry' | 'Stalk' | 'Chase', targetId: string, cue: string },
   layoutSeed?: number,
   priedShell?: true,
+  chaseItems?: ChaseLoadout & { eelSighted: boolean, jawUse?: 'grate' | 'armor' },
+  rescue?: { nearby: boolean, carrying: boolean, arrived: boolean },
   passage?: { open: boolean },
   utility?: { name: string, cooldownTicks: number, activeTicks: number, eligible: boolean, echoTargetId?: string },
   mooring?: { open: boolean, nearby: boolean, bank: DiveBank },
   lantern?: LanternState & { radius: number, biteWarning: boolean, reachLimited: boolean },
 }
 
-export const baseDiveRig = {
-  reach: 1500, reelSpeed: 98, hookPower: 16, tensionLoad: 13, reliefRate: 46,
-  safeTension: 78, wearCoefficient: 0.65, penetration: 1, escapeSpeed: 0, bossReliefBonus: 0,
-  build: 0, steerSpeed: 195, utilityCooldownReduction: 0, rules: 0, massScale: 1,
-}
+export { baseDiveRig, type DiveTuning } from './dive-params.js'
+
 export interface DiveCheckpoint {
   capturedIds: readonly string[]
   integrity: number
   mooring?: { open: boolean, start: DiveBank }
   lantern?: LanternState
+  chaseItems?: ChaseLoadout
+  oddaRescued?: boolean
   passageOpen?: boolean
   encounters?: true
   layoutSeed?: number
   priedShell?: true
 }
 export type DivePhysicsVersion = 1 | 2
-export type DiveTuning = Partial<typeof baseDiveRig>
 const traits = {
   wisp: { mass: 1, resistance: 80, armor: 1 },
   gutfin: { mass: 1.5, resistance: 95, armor: 1 },
@@ -62,8 +65,8 @@ const dt = 1 / ticksPerSecond
 const uniqueRule = { weightOfSins: 1, unyieldingWinch: 2, mawCoil: 4, lastLight: 8, fathomBell: 16 } as const
 
 const landing = { x: vergeMooring.x, y: vergeMooring.y }
-function nearLanding(point: Point, layoutSeed?: number) {
-  return distance(point, landing) <= vergeMooring.radius && clearSegment(point, landing, hookRadius, false, layoutSeed)
+function nearLanding(point: Point, layoutSeed?: number, grateOpen = false) {
+  return distance(point, landing) <= vergeMooring.radius && clearSegment(point, landing, hookRadius, false, layoutSeed, grateOpen)
 }
 function closestPoint(start: Point, end: Point, point: Point) {
   const dx = end.x - start.x, dy = end.y - start.y
@@ -72,21 +75,21 @@ function closestPoint(start: Point, end: Point, point: Point) {
   const along = ((point.x - start.x) * dx + (point.y - start.y) * dy) / squaredLength
   return between(start, end, Math.max(0, Math.min(1, along)))
 }
-function touchesLanding(start: Point, end: Point, layoutSeed?: number) {
-  return nearLanding(closestPoint(start, end, landing), layoutSeed)
+function touchesLanding(start: Point, end: Point, layoutSeed?: number, grateOpen = false) {
+  return nearLanding(closestPoint(start, end, landing), layoutSeed, grateOpen)
 }
 
 // Walk only the portion removed by this pull. It may turn several corners in
 // one tick, so sweeping directly between the two tips could cross solid rock.
-function retractedAcrossLanding(previous: ChainRoute, next: ChainRoute, layoutSeed?: number) {
+function retractedAcrossLanding(previous: ChainRoute, next: ChainRoute, layoutSeed?: number, grateOpen = false) {
   for (let i = previous.points.length - 1; i >= next.points.length; i--) {
-    if (touchesLanding(previous.points[i], previous.points[i - 1], layoutSeed)) return true
+    if (touchesLanding(previous.points[i], previous.points[i - 1], layoutSeed, grateOpen)) return true
   }
-  return touchesLanding(previous.points[next.points.length - 1], next.points.at(-1)!, layoutSeed)
+  return touchesLanding(previous.points[next.points.length - 1], next.points.at(-1)!, layoutSeed, grateOpen)
 }
 
 const dimSpawns = [...verge.creatures, emberWisp]
-function targetsAt(seed: number, tick: number, version: DivePhysicsVersion, rareActive: boolean, layoutSeed?: number): DiveTarget[] {
+function targetsAt(seed: number, tick: number, version: DivePhysicsVersion, rareActive: boolean, layoutSeed?: number, grateOpen = false): DiveTarget[] {
   return (rareActive ? dimSpawns : verge.creatures).map((spawn, index) => {
     const period = 132 + index * 32
     const cycle = ((seed + tick + index * 37) % period) / period
@@ -95,14 +98,14 @@ function targetsAt(seed: number, tick: number, version: DivePhysicsVersion, rare
       const bobPeriod = 86 + index * 14
       const halfWave = Math.abs(2 * ((seed + tick + index * 19) % bobPeriod) / bobPeriod - 1)
       const bob = (2 * halfWave * halfWave * (3 - 2 * halfWave) - 1) * (4 + index)
-      return { ...spawn, ...moveHook(spawn, { x: drift, y: bob }, spawn.radius, false, layoutSeed) }
+      return { ...spawn, ...moveHook(spawn, { x: drift, y: bob }, spawn.radius, false, layoutSeed, grateOpen) }
     }
     const p = { x: spawn.x + drift, y: spawn.y }
-    return { ...spawn, ...(canOccupy(p, hookRadius, false, layoutSeed) ? p : {}) }
+    return { ...spawn, ...(canOccupy(p, hookRadius, false, layoutSeed, grateOpen) ? p : {}) }
   })
 }
 
-function sweptContact(a: Point, b: Point, before: DiveTarget[], after: DiveTarget[], passageOpen: boolean, layoutSeed?: number) {
+function sweptContact(a: Point, b: Point, before: DiveTarget[], after: DiveTarget[], passageOpen: boolean, layoutSeed?: number, grateOpen = false) {
   let earliest: { target: DiveTarget, hook: Point, fraction: number, grazed: boolean } | null = null
   for (let i = 0; i < after.length; i++) {
     const target = after[i], previous = before.find(t => t.id === target.id) ?? target
@@ -111,7 +114,7 @@ function sweptContact(a: Point, b: Point, before: DiveTarget[], after: DiveTarge
     if (!hit || (earliest && (hit.fraction > earliest.fraction ||
         (hit.fraction === earliest.fraction && target.id >= earliest.target.id)))) continue
     const hook = between(a, b, hit.fraction), center = between(previous, target, hit.fraction)
-    if (!clearSegment(hook, center, 0, passageOpen, layoutSeed)) continue
+    if (!clearSegment(hook, center, 0, passageOpen, layoutSeed, grateOpen)) continue
     // A shallow angle of incidence identifies contact along the outer edge,
     // including when the target's drift is what brought it onto the hook.
     const dx = b.x - a.x - (target.x - previous.x), dy = b.y - a.y - (target.y - previous.y)
@@ -132,7 +135,7 @@ function validateCommand(command: DiveCommand, tick: number): DiveCommand {
     case 'swing':
       if (axis(command.x)) return { type: command.type, tick: command.tick, x: command.x }
       break
-    case 'reel-start': case 'reel-stop': case 'abort': case 'dock': case 'lantern-toggle': case 'service': case 'utility':
+    case 'reel-start': case 'reel-stop': case 'abort': case 'dock': case 'lantern-toggle': case 'service': case 'utility': case 'rescue': case 'jaw':
       return { type: command.type, tick: command.tick }
   }
   throw new RangeError('Invalid dive command or control axis')
@@ -159,11 +162,22 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       !Number.isFinite(checkpoint.integrity) || checkpoint.integrity <= 0 || checkpoint.integrity > 100 ||
       (checkpoint.passageOpen !== undefined && typeof checkpoint.passageOpen !== 'boolean') ||
       new Set(checkpoint.capturedIds).size !== checkpoint.capturedIds.length ||
-      checkpoint.capturedIds.some(id => !(checkpoint.lantern ? dimSpawns : verge.creatures).some(target => target.id === id)))) {
+      checkpoint.capturedIds.some(id => !(checkpoint.chaseItems?.eel === 'caught' && id === whiteEel.id) &&
+        !(checkpoint.lantern ? dimSpawns : verge.creatures).some(target => target.id === id)))) {
     throw new RangeError('Invalid dive checkpoint')
   }
+  let carrying = false, arrived = false
+  const rescueAvailable = checkpoint?.oddaRescued === false
+  const items = checkpoint?.chaseItems && { ...checkpoint.chaseItems }
+  if (checkpoint?.chaseItems !== undefined && (!items || !checkpoint.encounters || !checkpoint.lantern ||
+      typeof items.jaw !== 'boolean' || typeof items.grateOpen !== 'boolean' || (items.grateOpen && !items.jaw) ||
+      !['unseen', 'sighted', 'returning', 'caught'].includes(items.eel) || typeof items.candle !== 'boolean' ||
+      (items.candle && items.eel !== 'caught'))) throw new RangeError('Invalid chase item checkpoint')
+  let grateOpen = items?.grateOpen ?? false, armorBitten = false
+  let sightedTick: number | undefined
   const layoutSeed = checkpoint?.layoutSeed
   if ((layoutSeed !== undefined && (!Number.isSafeInteger(layoutSeed) || layoutSeed < 0 || layoutSeed > 0xffffffff)) ||
+      (checkpoint?.oddaRescued !== undefined && typeof checkpoint.oddaRescued !== 'boolean') ||
       (checkpoint?.encounters !== undefined && checkpoint.encounters !== true) ||
       (checkpoint?.priedShell !== undefined && (checkpoint.priedShell !== true || !checkpoint.encounters))) {
     throw new RangeError('Invalid dive checkpoint rules')
@@ -171,6 +185,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   const captured = new Set(checkpoint?.capturedIds)
   if (checkpoint?.lantern !== undefined && !isLanternState(checkpoint.lantern)) throw new RangeError('Invalid dive checkpoint lantern')
   const lantern = checkpoint?.lantern && { ...checkpoint.lantern }
+  if (items?.candle && lantern) lantern.dimmed = false
   const mooring = checkpoint?.mooring
   if (mooring !== undefined && (!mooring || typeof mooring.open !== 'boolean' ||
       !(mooring.start === 'town' || (mooring.start === vergeMooring.id && mooring.open)))) {
@@ -190,7 +205,13 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   let chase: { point: Point, started: number, evaded: boolean } | undefined
   function remainingTargets() {
     const rareActive = Boolean(lantern && lantern.dimmed && lantern.fuel > 0) || contact?.targetId === emberWisp.id || echo?.id === emberWisp.id
-    const all = targetsAt(seed, tick, physicsVersion, rareActive && spookedAt === undefined, layoutSeed)
+    const all = targetsAt(seed, tick, physicsVersion, rareActive && spookedAt === undefined, layoutSeed, grateOpen)
+    if (items?.eel === 'returning' && grateOpen) {
+      const wave = 1 - 4 * Math.abs(((tick + seed) % 120) / 120 - 0.5)
+      all.push({ ...whiteEel, y: whiteEel.y + wave * 13 })
+    } else if (items?.eel === 'unseen' && (sightedTick === undefined || tick - sightedTick < 24)) {
+      all.push({ ...whiteEel, ...eelPool, x: eelPool.x + (sightedTick === undefined ? 0 : (tick - sightedTick) * 1.4) })
+    }
     const boss = chase && all.find(t => t.species === 'chain-eater')
     if (boss && chase) Object.assign(boss, chase.point)
     return captured.size ? all.filter(target => !captured.has(target.id)) : all
@@ -198,7 +219,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   let phase: DivePhase = 'steering', terminal = false
   let route: ChainRoute = { points: [{ ...origin }], length: 0 }
   let steer = { x: 0, y: 0 }, velocity = { x: 0, y: 0 }, swingInput = 0
-  let targets = remainingTargets(), catchIndex = -1
+  let targets = remainingTargets()
   let exposure = 0, reachLimited = false
   let nextAttack = 0, bossPhase: 1 | 2 = 1
   let latchOffset = { x: 0, y: 0 }, latchLength = 0
@@ -249,7 +270,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     }
   }
   function atOpenLanding() {
-    return phase === 'steering' && mooringOpen && nearLanding(hook(), layoutSeed)
+    return phase === 'steering' && mooringOpen && nearLanding(hook(), layoutSeed, grateOpen)
   }
   function dock() {
     if (bank === vergeMooring.id || !atOpenLanding()) return
@@ -276,28 +297,29 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     const delta = physics ? physics.step(start, steer, tick) : legacyStep()
     if (titan && !passageOpen && (steer.x || steer.y)) {
       const destination = { x: start.x + delta.x, y: start.y + delta.y }
-      if (!clearSegment(start, destination, hookRadius, false, layoutSeed) && clearSegment(start, destination, hookRadius, true, layoutSeed)) {
-        const paidOut = extendRoute(route, destination, rig.reach, true, layoutSeed).route
-        if (!clearSegment(start, paidOut.points.at(-1)!, hookRadius, false, layoutSeed)) {
+      if (!clearSegment(start, destination, hookRadius, false, layoutSeed, grateOpen) && clearSegment(start, destination, hookRadius, true, layoutSeed, grateOpen)) {
+        const paidOut = extendRoute(route, destination, rig.reach, true, layoutSeed, grateOpen).route
+        if (!clearSegment(start, paidOut.points.at(-1)!, hookRadius, false, layoutSeed, grateOpen)) {
           passageOpen = true
           emit('passage-opened')
         }
       }
     }
-    const end = moveHook(start, delta, hookRadius, passageOpen, layoutSeed)
-    const extension = extendRoute(route, end, rig.reach, passageOpen, layoutSeed)
+    const end = moveHook(start, delta, hookRadius, passageOpen, layoutSeed, grateOpen)
+    const extension = extendRoute(route, end, rig.reach, passageOpen, layoutSeed, grateOpen)
     const proposed = extension.route
     const tip = proposed.points.at(-1)!
-    let touchable = targets
+    let touchable = carrying ? [] : targets
+    if (items?.eel === 'unseen') touchable = touchable.filter(t => t.id !== whiteEel.id)
     if (hookedPlate) touchable = touchable.filter(t => t.species !== 'shardback')
     if (chase && !chase.evaded) touchable = touchable.filter(t => t.species !== 'chain-eater')
-    const hit = sweptContact(start, tip, before, touchable, passageOpen, layoutSeed)
+    const hit = sweptContact(start, tip, before, touchable, passageOpen, layoutSeed, grateOpen)
     if (!currentRidden && 'ridingCurrent' in delta && delta.ridingCurrent && distance(start, hit?.hook ?? tip) > 0) {
       currentRidden = true
       emit('current-ridden')
     }
     reachLimited = extension.atReach && !hit
-    if (mooring && !mooringOpen && touchesLanding(start, hit?.hook ?? tip, layoutSeed)) {
+    if (mooring && !mooringOpen && touchesLanding(start, hit?.hook ?? tip, layoutSeed, grateOpen)) {
       mooringOpen = true
       emit('mooring-reached')
     }
@@ -306,7 +328,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       velocity = physics ? physics.constrain(start, delta, tip) : { x: (tip.x - start.x) / dt, y: (tip.y - start.y) / dt }
       return
     }
-    route = extendRoute(route, hit.hook, rig.reach, passageOpen, layoutSeed).route
+    route = extendRoute(route, hit.hook, rig.reach, passageOpen, layoutSeed, grateOpen).route
     const target = hit.target, stats = traits[target.species]
     if (encounters && target.species === 'chain-eater' && !chase) {
       chase = { point: { x: target.x, y: target.y }, started: tick, evaded: false }
@@ -314,7 +336,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       velocity = physics ? physics.constrain(start, delta, hit.hook) : velocity
       return
     }
-    if (encounters && target.id === emberWisp.id && !spectral && distance(start, tip) / dt > 95) {
+    if (encounters && target.id === emberWisp.id && !spectral && (items?.candle || distance(start, tip) / dt > 95)) {
       spookedAt = tick
       emit('wisp-startled', target.id)
       targets = targets.filter(t => t !== target)
@@ -332,7 +354,6 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       }
       return finish('deflected', target.id)
     }
-    catchIndex = targets.indexOf(target)
     latchLength = route.length
     latchOffset = { x: target.x - hook().x, y: target.y - hook().y }
     steer = velocity = { x: 0, y: 0 }
@@ -348,7 +369,36 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     }
   }
 
+  function jawUse(): 'grate' | 'armor' | undefined {
+    if (!items?.jaw || terminal || carrying) return
+    const shard = targets.find(t => t.species === 'shardback')
+    if (shard && !priedShell && !armorBitten && (contact?.targetId === shard.id ||
+        (phase === 'steering' && distance(shard, hook()) <= 65 && clearSegment(hook(), shard, 0, passageOpen, layoutSeed, grateOpen)))) return 'armor'
+    if (phase !== 'steering' || grateOpen) return
+    for (const y of [jawGrate.y - hookRadius, jawGrate.y + jawGrate.height + hookRadius]) {
+      const mouth = { x: jawGrate.x + jawGrate.width / 2, y }
+      if (distance(mouth, hook()) <= 46 && clearSegment(hook(), mouth, hookRadius, passageOpen, layoutSeed, grateOpen)) return 'grate'
+    }
+  }
+  function biteJaw() {
+    const use = jawUse()
+    if (use === 'grate') {
+      grateOpen = true
+      emit('grate-opened')
+    } else if (use === 'armor') {
+      priedShell = armorBitten = true
+      hookedPlate = undefined
+      if (capture) capture.resistance = Math.max(0, capture.resistance - 30)
+      emit('jaw-broke-armor', 'shardback')
+    }
+  }
+
   function updateEncounter() {
+    if (items?.eel === 'unseen' && sightedTick === undefined && lantern && distance(hook(), eelPool) <= Math.min(85, lightRadius(lantern)) &&
+        clearSegment(hook(), eelPool, 0, passageOpen, layoutSeed, grateOpen)) {
+      sightedTick = tick
+      emit('eel-sighted', whiteEel.id)
+    }
     if (hookedPlate && (Math.abs(hook().x - hookedPlate.x) > 32 || hook().y < hookedPlate.y - 36)) hookedPlate = undefined
     if (hookedPlate && hook().y >= hookedPlate.y + 16) {
       priedShell = true
@@ -367,7 +417,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       const a = route.points[i - 1], b = route.points[i]
       const link = closestPoint(a, b, chase.point)
       const gap = distance(link, chase.point)
-      if (gap <= nearest && clearSegment(chase.point, link, hookRadius, passageOpen, layoutSeed)) {
+      if (gap <= nearest && clearSegment(chase.point, link, hookRadius, passageOpen, layoutSeed, grateOpen)) {
         nearest = gap
         aim = gap > 4 ? link : b
       }
@@ -375,7 +425,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     const travel = (lantern?.dimmed && lantern.fuel > 0 ? 52 : 78) * dt
     const toward = between(chase.point, aim, Math.min(1, travel / Math.max(1, distance(chase.point, aim))))
     chase.point = moveHook(chase.point, { x: toward.x - chase.point.x, y: toward.y - chase.point.y },
-      boss.radius, passageOpen, layoutSeed)
+      boss.radius, passageOpen, layoutSeed, grateOpen)
     Object.assign(boss, chase.point)
     const gap = distance(hook(), chase.point)
     if (gap >= (lantern?.dimmed && lantern.fuel > 0 ? 48 : 60)) {
@@ -397,10 +447,12 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     if (spookedAt !== undefined && lantern?.dimmed) {
       return { kind: 'Stalk', targetId: emberWisp.id, cue: 'Ember Wisp fled. Back away, then creep in.' }
     }
-    const visible = targets.filter(t => distance(t, hook()) <= 125 && clearSegment(hook(), t, 0, passageOpen, layoutSeed))
+    const visible = targets.filter(t => distance(t, hook()) <= 125 && clearSegment(hook(), t, 0, passageOpen, layoutSeed, grateOpen))
     visible.sort((a, b) => distance(a, hook()) - distance(b, hook()))
     const t = visible[0]
     if (!t) return
+    if (t.id === whiteEel.id) return { kind: 'Wrestle', targetId: t.id, cue: items?.eel === 'unseen' ?
+      'A White Eel slips toward the barred shaft. Look for it on a later dive.' : 'The White Eel has returned. Haul it to earn its candle.' }
     if (t.id === emberWisp.id) return { kind: 'Stalk', targetId: t.id, cue: 'Keep the lantern dim. Ease toward the Ember Wisp.' }
     if (t.species === 'shardback') return { kind: 'Pry', targetId: t.id, cue: priedShell ?
       'The shell is open. Touch the Shardback to latch.' : rig.penetration >= traits.shardback.armor ? 'Your hook can pierce the shell.' :
@@ -414,14 +466,14 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     const exposed = phase === 'steering' && !chase && !(storm && tick < activeUntil) && boss && route.points.some((end, index) => {
       if (index === 0) return false
       const closest = closestPoint(route.points[index - 1], end, boss)
-      return distance(closest, boss) <= 125 && clearSegment(closest, boss, 0, passageOpen, layoutSeed)
+      return distance(closest, boss) <= (items?.candle ? 165 : 125) && clearSegment(closest, boss, 0, passageOpen, layoutSeed, grateOpen)
     })
     if (!exposed) {
       exposure = 0
       return
     }
     if (exposure === 0) emit('line-threatened')
-    exposure += light.dimmed || light.fuel === 0 ? 2 : 1
+    exposure += items?.candle || light.dimmed || light.fuel === 0 ? 2 : 1
     if (exposure < 60) return
     exposure = 0
     integrity = Math.max(0, integrity - 25)
@@ -453,7 +505,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     return moveHook(hook(), {
       x: latchOffset.x * offset - tangent.y * sideways,
       y: latchOffset.y * offset + tangent.x * sideways,
-    }, hookRadius, passageOpen, layoutSeed)
+    }, hookRadius, passageOpen, layoutSeed, grateOpen)
   }
   function surviveBreak() {
     if (!hasRule(uniqueRule.lastLight) || lastLightSpent) return false
@@ -468,7 +520,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     if (!capture || echo) return undefined
     const emberVisible = lantern && lantern.dimmed && lantern.fuel > 0
     return targets.filter(target => (target.id !== emberWisp.id || emberVisible) && target.id !== contact?.targetId && target.species === 'wisp' &&
-      distance(hook(), target) <= 125 && clearSegment(hook(), target, hookRadius, passageOpen, layoutSeed))
+      distance(hook(), target) <= 125 && clearSegment(hook(), target, hookRadius, passageOpen, layoutSeed, grateOpen))
       .sort((a, b) => distance(hook(), a) - distance(hook(), b) || (a.id < b.id ? -1 : 1))[0]
   }
   function utilityEligible() {
@@ -520,10 +572,10 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
   }
   function pull() {
     if (!capture) return
-    const body = targets[catchIndex], mass = traits[body.species].mass * rig.massScale
+    const body = targets.find(target => target.id === contact!.targetId)!, mass = traits[body.species].mass * rig.massScale
     const reeling = phase === 'reeling', previousStrain = capture.tension
     capture.swing += Math.max(-0.16, Math.min(0.16, (reeling ? swingInput : 0) - capture.swing))
-    const space = clearance(loadCenter(body.radius, capture.swing), passageOpen, layoutSeed)
+    const space = clearance(loadCenter(body.radius, capture.swing), passageOpen, layoutSeed, grateOpen)
     capture.scraping = route.length > 0 && space < body.radius + 3
     capture.snagged = capture.scraping && space < body.radius * 0.85
     let escaped = false
@@ -534,7 +586,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     if (reeling) {
       const drag = capture.snagged ? 0.42 : capture.scraping ? 0.72 : 1
       const retracted = collecting ? route : retractRoute(route, rig.reelSpeed * drag * dt / mass)
-      if (!collecting && mooringOpen && bank === 'town' && retractedAcrossLanding(route, retracted, layoutSeed)) anchorAtLanding()
+      if (!collecting && mooringOpen && bank === 'town' && retractedAcrossLanding(route, retracted, layoutSeed, grateOpen)) anchorAtLanding()
       else route = retracted
       const remaining = capture.resistance - rig.hookPower * damageMultiplier(mass, capture.tension) * dt / mass
       capture.resistance = remaining < 1e-9 ? 0 : remaining
@@ -547,8 +599,8 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
       capture.tension = Math.max(0, capture.tension - relief * dt)
       const drift = rig.escapeSpeed + (surge && body.species === 'gutfin' ? 6 : 0)
       if (drift > 0 && !collecting) {
-        const dir = outward(), end = moveHook(hook(), { x: dir.x * drift * dt, y: dir.y * drift * dt }, hookRadius, passageOpen, layoutSeed)
-        const extension = extendRoute(route, end, rig.reach, passageOpen, layoutSeed)
+        const dir = outward(), end = moveHook(hook(), { x: dir.x * drift * dt, y: dir.y * drift * dt }, hookRadius, passageOpen, layoutSeed, grateOpen)
+        const extension = extendRoute(route, end, rig.reach, passageOpen, layoutSeed, grateOpen)
         route = extension.route
         escaped = extension.atReach
       }
@@ -575,30 +627,44 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
     const usedAtStart = lantern?.serviceUsed
     for (const cmd of inputs) {
       if (cmd.type === 'dock') dock()
-      if (cmd.type === 'lantern-toggle' && lantern) lantern.dimmed = !lantern.dimmed
+      if (cmd.type === 'jaw') biteJaw()
+      if (cmd.type === 'lantern-toggle' && lantern && !items?.candle) lantern.dimmed = !lantern.dimmed
       if (cmd.type === 'service') service()
+      if (cmd.type === 'rescue' && nearRubble() && !carrying && !arrived) { carrying = true; emit('rescue-started') }
       if (cmd.type === 'utility') useUtility()
       if (cmd.type === 'steer' && phase === 'steering') steer = { x: cmd.x, y: cmd.y }
       if (cmd.type === 'reel-start' && phase === 'latched') { phase = 'reeling'; emit('reel-started') }
       if (cmd.type === 'reel-stop' && phase === 'reeling') { phase = 'latched'; swingInput = 0; emit('reel-stopped') }
       if (cmd.type === 'swing' && phase === 'reeling') swingInput = cmd.x
     }
-    if (lantern && lantern.serviceUsed === usedAtStart) burnLantern(lantern)
+    if (lantern && !(items?.candle && capture) && lantern.serviceUsed === usedAtStart) burnLantern(lantern)
     const before = targets
     targets = remainingTargets()
     if (phase === 'steering') {
       steerHook(before)
+      if (carrying && (distance(hook(), verge.origin) <= 22 || atOpenLanding())) {
+        carrying = false
+        arrived = true
+        emit('odda-rescued')
+      }
       if (encounters && phase === 'steering') updateEncounter()
       if (lantern) updateEmptyLine(lantern)
     } else pull()
   }
+  function nearRubble() {
+    return rescueAvailable && phase === 'steering' && distance(hook(), oddaRubble) <= oddaRubble.radius &&
+      clearSegment(hook(), oddaRubble, hookRadius, passageOpen, layoutSeed, grateOpen)
+  }
   function snapshot(): DiveSnapshot {
     const encounter = encounterCue()
+    const useJaw = jawUse()
     return {
       tick, phase, hook: { ...hook() }, velocity: { ...velocity }, route: route.points.map(p => ({ ...p })),
       length: route.length, reach: rig.reach, integrity, targets: targets.map(t => ({ ...t })),
       contact: contact && { ...contact }, capture: capture && { ...capture }, threat: threat && { ...threat },
       ...(layoutSeed !== undefined && { layoutSeed }),
+      ...(items && { chaseItems: { ...items, grateOpen, eelSighted: sightedTick !== undefined, ...(useJaw && { jawUse: useJaw }) } }),
+      ...(rescueAvailable && { rescue: { nearby: nearRubble(), carrying, arrived } }),
       ...(priedShell && { priedShell: true }),
       ...(encounter && { encounter }),
       ...((rig.build || passageOpen) ? { passage: { open: passageOpen } } : {}),
@@ -607,7 +673,7 @@ export function createDiveRun(seed: number, commands: readonly DiveCommand[] = [
         cooldownTicks: Math.max(0, cooldownUntil - tick), activeTicks: Math.max(0, activeUntil - tick),
         eligible: utilityEligible(), ...(echo && { echoTargetId: echo.id }),
       } } : {}),
-      ...(mooring && { mooring: { open: mooringOpen, nearby: nearLanding(hook(), layoutSeed), bank } }),
+      ...(mooring && { mooring: { open: mooringOpen, nearby: nearLanding(hook(), layoutSeed, grateOpen), bank } }),
       ...(lantern && { lantern: { ...lantern, radius: lightRadius(lantern), biteWarning: !terminal && exposure > 0, reachLimited } }),
     }
   }

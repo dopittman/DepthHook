@@ -11,7 +11,9 @@
   <main>
     <header><h1>Gravehook</h1><a id="mode-link" href="./?mode=practice">Practice dive ↗</a></header>
     <section id="survey-panel" aria-labelledby="survey-title" data-view="workshop">
+      <img class="town-winch" src="./town-winch.webp" width="1152" height="768" alt="The town winch hangs over the flooded Verge shaft beside the forge.">
       <div class="survey-heading"><h2 id="survey-title" tabindex="-1">Surface workshop</h2><span id="survey-progress"></span></div>
+      <label id="breach-sound-setting" hidden><input id="breach-sound" type="checkbox"> Haul sound</label>
       <p id="survey-notice" role="status">Opening the local checkpoint…</p>
       <details id="survey-orders" hidden>
         <summary>Objectives</summary>
@@ -20,6 +22,7 @@
       <div id="survey-preview" hidden>
         <p>Bring these specimens back to your chain anchor in any order. Each haul banks its reward and saves the chain’s remaining integrity.</p>
         <label for="survey-order">Contract</label><select id="survey-order"></select>
+        <canvas id="contract-chart" width="400" height="184" role="img" aria-label="Contract map showing the town winch and discovered moorings"></canvas>
         <p id="survey-pool"></p>
         <ul id="survey-targets"></ul>
         <p>Dim the lantern in the western pocket to lure an Ember Wisp worth 6 extra XP. Dim light gives you less warning of a bite.</p>
@@ -41,9 +44,21 @@
         <h3 id="build-title">Rig loadout</h3>
         <label for="build-preset">Workshop rig</label>
         <select id="build-preset"></select>
-        <p id="build-description"></p>
+        <details><summary>Saved rigs</summary>
+          <label>Rig name <input id="rig-name" maxlength="32"></label><button id="rig-save" type="button">Save current rig</button>
+          <label>Fit saved rig <select id="rig-recall"></select></label>
+          <small>Saving the same name updates it. Salvaged items use the saved base fitting.</small>
+        </details>
+        <p id="build-description"></p><p id="rig-stats"></p>
         <details class="settings"><summary>Fit individual parts</summary><fieldset id="build-slots"><legend>Fitted equipment</legend></fieldset></details>
       </section>
+      <details id="save-files" class="settings" hidden></details>
+      <section id="regional-expedition" hidden></section>
+      <section id="town-people"></section>
+      <section id="chase-gear" hidden><h3>Eater’s Jaw</h3><p>Break the iron grate at the fork, or bite through a Shardback plate.</p><label><input type="checkbox" id="fit-candle"> Fit the White Eel candle</label><p>The candle saves fuel during a latch and gives the Chain-Eater less warning time on the empty line.</p></section>
+      <div id="field-guide"></div>
+      <details class="settings" id="passive-panel" hidden><summary>Passive skills</summary><div id="passive-bench"></div></details>
+      <details class="settings" id="craft-panel" hidden><summary>Forge</summary><div id="craft-bench"></div></details>
       <details class="settings" id="token-exchange" hidden><summary>Chain-Eater token exchange</summary>
         <p id="token-balance"></p><label for="token-unique">Boss unique</label><select id="token-unique"></select>
         <p id="token-effect"></p><button id="token-redeem">Redeem for 15 tokens</button>
@@ -51,6 +66,7 @@
       <div class="survey-bench">
         <details id="survey-storage" class="settings" hidden>
           <summary>Banked gear</summary>
+          <label for="gear-filter">Show gear</label><select id="gear-filter"><option value="all">All gear</option><option value="locked">Locked</option><option value="Unique">✦ Unique</option><option value="Magic">◇ Magic</option><option value="Common">○ Common</option></select>
           <p id="survey-totals"></p><p id="survey-empty">Haul a specimen to bank your first part.</p>
           <div id="survey-inventory" hidden>
             <label for="survey-item">Inspect part</label><select id="survey-item"></select>
@@ -77,10 +93,14 @@
           <label for="dive-fuel-meter">Lantern <span id="dive-fuel">Bright · 100%</span></label>
           <meter id="dive-fuel-meter" min="0" max="100" low="20" high="100" optimum="100" value="100"></meter>
           <label id="dive-creep-label" hidden><input type="checkbox" id="dive-creep"> Creep slowly</label>
+          <button id="dive-hollow-entry" hidden>Descend into the Hollow Depths</button>
+          <button id="dive-jaw" hidden>Use Eater’s Jaw</button>
+          <button id="dive-rescue" hidden>Lift the rubble for Odda</button>
           <button id="dive-lantern" aria-keyshortcuts="L" disabled>Dim lantern</button>
         </div>
         <p class="resource-warning" id="dive-warning" role="status" aria-atomic="true"></p>
         <div class="controls"><button id="dive-reel" class="primary" disabled>Hold to reel</button><button id="dive-release" disabled>Let go</button><button id="dive-pause" disabled>Pause</button></div>
+        <div id="dive-assist-panel" hidden><button id="dive-assist" aria-pressed="false">Assist haul</button> <span id="dive-assist-status" role="status"></span></div>
         <div id="dive-power" hidden><button id="dive-utility" aria-keyshortcuts="1"></button><span id="dive-utility-state" role="status"></span></div>
         <button id="dive-skip-ride" hidden>Skip Bell ride</button>
         <p class="notice" id="dive-hint" role="status">Opening the winch…</p>
@@ -120,6 +140,13 @@
         <button id="dive-trace" disabled>Save dive trace ↓</button>
       </aside>
     </div>
+    <details class="settings"><summary>Build &amp; credits</summary>
+      <p>Gravehook · <span data-build-id>development build</span> · save schema 3</p>
+      <p>Game art and breach sound were generated for Gravehook. The runtime uses
+        <a href="./phaser-LICENSE.txt">Phaser</a> and <a href="./rapier-LICENSE.txt">Rapier</a>.
+        The cast comparison uses <a href="./pixi-LICENSE.txt">PixiJS</a>.</p>
+      <a href="./build-manifest.json">Packaged content manifest</a>
+    </details>
   </main>
   <script type="module" src="./dive-entry.js"></script>
 </body>

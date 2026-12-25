@@ -1,11 +1,25 @@
+import { startExpedition } from './expedition-profile.js'
+import { mountSaveFiles } from './save-files.js'
+import { mountExpeditionPanel } from './expedition-panel.js'
+import { createBreachAudio } from './breach-audio.js'
+import { chaseCheckpoint, fitCandle, hasCandle, hasJaw, whiteEel } from './chase-items.js'
+import { forgeOpen, rescueOdda } from './town.js'
+import { mountTownBench } from './town-bench.js'
+import { mountFieldGuide } from './field-guide.js'
+import { drawContractChart } from './contract-chart.js'
+import { buildSlots } from './build-gear.js'
+import { isItemLocked } from './crafting.js'
+import { mountCraftingBench } from './crafting-bench.js'
+import { mountPassiveBench } from './passive-bench.js'
+import { applyPassives } from './passives.js'
 import { inventoryItems, redeemUnique, tokenBalance, uniquePrice } from './token-exchange.js'
 import { surveyUniques } from './build-gear.js'
 import { vergeOrders, orderUnlocked, satisfiesObjective, type Order } from './verge-orders.js'
 import { beginSurvey, contractModifiers, discoverMooring, dockSurvey, endSurvey, equipItem, lockSurveyEquipment, serviceSurvey, settleSurvey, severSurvey,
   unequipSlot, type ContractModifier, type Profile } from './contract.js'
-import { emberWisp, vergeMooring } from './cavern.js'
+import { emberWisp, hollowPassage, vergeMooring } from './cavern.js'
 import { fittedPartName, mountBuildBench } from './build-bench.js'
-import { caughtSpecimens } from './survey.js'
+import { caughtSpecimens, nextSurveySeed } from './survey.js'
 import { surveyRigTuning } from './dive-rig.js'
 import type { DiveBank, DiveSnapshot } from './dive.js'
 import { hunts, practiceParts, starterRig, type PracticeRig } from './practice.js'
@@ -28,6 +42,8 @@ const button = (id: string) => get<HTMLButtonElement>(id)
 export function checkpointBank(origin: { x: number, y: number }): DiveBank {
   return origin.x === vergeMooring.x && origin.y === vergeMooring.y ? vergeMooring.id : 'town'
 }
+
+function rarityGlyph(rarity: Reward['item']['rarity']) { return { Common: '○', Magic: '◇', Unique: '✦' }[rarity] }
 
 function totals(rewards: readonly Reward[], tokens: number) {
   let xp = 0
@@ -53,17 +69,47 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   const order = get<HTMLSelectElement>('survey-order'), unique = get<HTMLSelectElement>('token-unique')
   order.replaceChildren(...Object.entries(vergeOrders).map(([id, entry]) => new Option(entry.name, id)))
   unique.replaceChildren(...surveyUniques.map(part => new Option(part.name, part.id)))
+  const breachAudio = createBreachAudio(), sound = get<HTMLInputElement>('breach-sound')
+  document.addEventListener('pointerdown', () => { if (sound.checked) breachAudio.unlock() })
+  document.addEventListener('keydown', () => { if (sound.checked) breachAudio.unlock() })
+  sound.onchange = () => {
+    if (!profile || busy || retry) return
+    if (sound.checked) breachAudio.unlock()
+    void save({ ...profile, settings: { ...profile.settings, sound: sound.checked } }, refresh)
+  }
+  const filter = get<HTMLSelectElement>('gear-filter')
+  for (const slot of buildSlots) filter.add(new Option(slot[0].toUpperCase() + slot.slice(1), slot))
   const store = createProfileStore()
   let profile: Profile | undefined
   let view: View = 'workshop'
   let busy = true
   let retry: (() => Promise<void>) | undefined
+  let previewSeed: number | undefined
   let selection = ''
   let showBreakTrace = false
 
+  function workshopChange(update: (profile: Profile) => Profile) {
+    if (!profile || busy || retry || profile.survey?.status === 'active') return
+    const next = update(profile)
+    if (next !== profile) void save(next, () => { notice.textContent = 'Workshop changes saved.' })
+  }
+  const refreshSaveFiles = mountSaveFiles(get('save-files'), store, () => { void load() })
+  const refreshExpedition = mountExpeditionPanel(get('regional-expedition'), update => {
+    if (!profile || busy || retry) return
+    const next = update(profile)
+    if (next !== profile) void save(next, refresh)
+  }, () => enter('workshop'))
+  const refreshTown = mountTownBench(get('town-people'), update => {
+    if (profile && !busy && !retry) void save(update(profile), refresh)
+  })
+  const refreshGuide = mountFieldGuide(get('field-guide'), update => {
+    if (profile && !busy && !retry) void save(update(profile), refresh)
+  })
+  const refreshPassives = mountPassiveBench(get('passive-bench'), workshopChange)
+  const refreshCrafting = mountCraftingBench(get('craft-bench'), workshopChange)
   const refreshBuild = mountBuildBench(update => {
     if (!profile || busy || retry || profile.survey?.status === 'active') return
-    void save(update(profile), () => { notice.textContent = 'Rig fitted for the next survey.' })
+    void save(update(profile), () => { station.restoreRig(profile!.workshopRig ?? starterRig); notice.textContent = 'Workshop rig saved.' })
   })
 
   panel.querySelector('.survey-bench')!.append(loadout)
@@ -76,23 +122,27 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     if (!profile) return
     const rewards = profile.rewards
     get('survey-totals').textContent = totals(rewards, tokenBalance(profile))
-    get('survey-empty').hidden = rewards.length > 0
-    get('survey-inventory').hidden = rewards.length === 0
-    if (!rewards.length) return
-    const items = inventoryItems(profile)
+    const allItems = inventoryItems(profile)
+    const items = allItems.filter(item => filter.value === 'all' || item.slot === filter.value ||
+      item.rarity === filter.value || (filter.value === 'locked' && isItemLocked(profile!, item.id)))
+    get('survey-empty').textContent = allItems.length ? 'No matching parts.' : 'Haul a specimen to bank your first part.'
+    get('survey-empty').hidden = items.length > 0
+    get('survey-inventory').hidden = items.length === 0
+    if (!items.length) return
     const item = items.find(item => item.id === selection) ?? items[items.length - 1]
-    itemSelect.replaceChildren(...items.map((item, i) => new Option((i < rewards.length ? 'Haul ' + (i + 1) : 'Exchange') + ' · ' + item.name, item.id)).reverse())
+    itemSelect.replaceChildren(...items.map((item, i) => new Option((item.id.startsWith('token-exchange/') ? 'Exchange' : 'Haul ' + (i + 1)) + ' · ' + rarityGlyph(item.rarity) + ' ' + item.name, item.id)).reverse())
     itemSelect.value = selection = item.id
     const wearing = profile.equipped[item.slot] === item.id
     const equippedIds = profile.equipped
-    const equipped = items.filter(part => equippedIds[part.slot] === part.id)
+    const equipped = allItems.filter(part => equippedIds[part.slot] === part.id)
     const after = equipped.filter(part => part.slot !== item.slot)
     if (!wearing) after.push(item)
     const survey = profile.survey?.status === 'active' ? profile.survey : undefined
     const rig = survey?.rig ?? station.selectedRig()
     const condition = survey?.modifier ?? 'standard'
     const template = survey ? survey.loadout : profile.buildLoadout
-    const beforeTuning = surveyRigTuning(rig, equipped, condition, template), afterTuning = surveyRigTuning(rig, after, condition, template)
+    const beforeTuning = applyPassives(surveyRigTuning(rig, equipped, condition, template), profile.passives)
+    const afterTuning = applyPassives(surveyRigTuning(rig, after, condition, template), profile.passives)
     const stats = { reelSpeed: 'Haul speed', reliefRate: 'Relief/s', penetration: 'Penetration', reach: 'Reach',
       safeTension: 'Safe tension', hookPower: 'Hook power', bossReliefBonus: 'Chain-Eater relief/s', steerSpeed: 'Steering speed',
       wearCoefficient: 'Wear factor', tensionLoad: 'Reel load/s', utilityCooldownReduction: 'Cooldown reduction', escapeSpeed: 'Slack drift' } as const
@@ -103,7 +153,8 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     const current = equipped.find(part => part.slot === item.slot)?.name ??
       fittedPartName(profile, item.slot) ?? (item.slot === 'core' || item.slot === 'relic' ? 'Standard' :
         practiceParts[item.slot].find(part => part.id === rig[item.slot as keyof PracticeRig])!.label)
-    get('survey-description').textContent = item.rarity + ' ' + item.slot + ' · ' + describeItem(item)
+    get('survey-description').draggable = !survey?.equipmentLocked
+    get('survey-description').textContent = rarityGlyph(item.rarity) + ' ' + item.rarity + ' ' + item.slot + ' · ' + describeItem(item)
     get('survey-comparison').textContent = ['Fitted ' + item.slot + ' · ' + current,
       (wearing ? 'If removed · ' : 'If equipped · ') + (changes.join(' · ') || 'Same rig stats')].join('. ')
     equip.textContent = (wearing ? 'Unequip ' : 'Equip ') + item.name
@@ -114,9 +165,22 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     const active = survey?.status === 'active'
     const blocked = busy || Boolean(retry)
     const rewards = profile?.rewards ?? []
+    get('breach-sound-setting').hidden = !profile || view !== 'workshop'
+    sound.checked = profile?.settings.sound ?? false
+    sound.disabled = blocked
     const atLanding = survey && checkpointBank(survey.origin) === vergeMooring.id
     const completed = survey?.targets.filter(id => caughtSpecimens(survey.captures).some(capture => satisfiesObjective(survey.order, id, capture))) ?? []
     refreshBuild(profile, Boolean(profile) && !active && (view === 'workshop' || view === 'preview'), blocked)
+    const town = Boolean(profile) && view === 'workshop' && !active
+    get('passive-panel').hidden = !town
+    get('craft-panel').hidden = !town || !profile || !forgeOpen(profile)
+    if (town) { refreshPassives(profile, blocked); refreshCrafting(profile, blocked) }
+    panel.classList.toggle('region-active', Boolean(profile?.campaign?.active))
+    panel.classList.toggle('region-retry', Boolean(retry))
+    refreshSaveFiles(view, blocked, Boolean(retry && !profile))
+    refreshExpedition(profile, blocked, view)
+    refreshTown(profile, blocked, view)
+    refreshGuide(profile, blocked, view)
     panel.dataset.view = view
     title.textContent = { workshop: 'Surface workshop', preview: 'Verge survey', dive: 'Verge survey',
       breach: atLanding ? 'Fork Landing' : 'Surface breach', inspector: 'Haul inspector',
@@ -134,6 +198,8 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
       if (active) order.value = survey.order ?? 'survey'
       for (const option of order.options) option.disabled = !profile || !orderUnlocked(profile, option.value as Order)
       order.disabled = active || blocked
+      if (profile && previewSeed === undefined) previewSeed = nextSurveySeed(profile, seedForNewSurvey())
+      drawContractChart(get<HTMLCanvasElement>('contract-chart'), active ? (survey.rulesVersion && survey.seed) : previewSeed, Boolean(profile?.openMoorings?.length), departure.value === vergeMooring.id)
       const selected = order.value as Order
       const targets = active ? survey.targets : vergeOrders[selected].targets
       get('survey-pool').textContent = selected === 'elite' ? 'Elite target · Ember Wisp. Dim your lantern in the western pocket.' :
@@ -141,7 +207,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
 
       get('survey-targets').replaceChildren(...targets.map(id => {
         const li = document.createElement('li'), image = new Image()
-        image.src = './' + id + '.svg'
+        image.src = id === 'wisp' ? './verge-wisp.webp' : './' + id + '.svg'
         image.alt = ''
         li.append(image, (selected === 'elite' ? 'Ember Wisp' : hunts[id].label) + (active && completed.includes(id) ? ' · Banked' : ''))
         return li
@@ -155,6 +221,12 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
         !bellOpen ? 'To open the Bell stop, steer down to the first fork and turn right to Fork Landing.' :
         departure.value === vergeMooring.id ? 'Ride to Fork Landing. Reel catches back to the Bell to bank them there.' :
         'Start at the surface. Reel catches back to the winch, or dock at Fork Landing.'
+    }
+    const gear = get('chase-gear'), candle = get<HTMLInputElement>('fit-candle')
+    gear.hidden = !profile || !town || !hasJaw(profile)
+    if (profile && !gear.hidden) {
+      candle.disabled = blocked || !hasCandle(profile)
+      candle.checked = Boolean(profile.chase?.candleFitted)
     }
     const exchange = get('token-exchange')
     exchange.hidden = !profile || view !== 'workshop'
@@ -174,11 +246,13 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
       const reward = rewards.find(r => r.transactionId === main?.transactionId) ?? rewards[rewards.length - 1]
       const echo = main?.echo && rewards.find(r => r.transactionId === main.echo!.transactionId)
       const species = reward.item.provenance.species
+      const eel = reward.item.provenance.targetId === whiteEel.id
       const ember = reward.item.provenance.targetId === emberWisp.id
-      get<HTMLImageElement>('survey-specimen').src = './' + species + '.svg'
-      get('survey-catch').textContent = (ember ? 'Ember Wisp' : hunts[species].label) + ' banked'
+      get<HTMLImageElement>('survey-specimen').src = species === 'wisp' ? './verge-wisp.webp' : './' + species + '.svg'
+      get('survey-catch').textContent = (eel ? 'White Eel' : ember ? 'Ember Wisp' : hunts[species].label) + ' banked'
       get('survey-payout').textContent = [reward.item.name, '+' + reward.xp + ' XP' + (ember ? ' (includes +6 XP for the Ember Wisp)' : ''),
         reward.materialCount + ' × ' + reward.material, reward.bossTokens ? '+1 boss token' : '',
+        eel ? 'White Eel candle unlocked' : species === 'chain-eater' && rewards.find(r => r.bossTokens)?.transactionId === reward.transactionId ? 'Eater’s Jaw unlocked · use it at the fork or against armor' : '',
         echo ? 'Spectral haul · ' + echo.item.name + ' · +' + echo.xp + ' XP · ' + echo.materialCount + ' × ' + echo.material : ''].filter(Boolean).join(' · ')
     }
     storage.hidden = !profile || view !== 'workshop' && view !== 'inspector'
@@ -208,7 +282,9 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
   }
 
   function enter(next: View, message = '') {
+    if (next === 'preview' && view !== 'preview') previewSeed = undefined
     view = next
+    if (next === 'breach' && profile?.settings.sound) void breachAudio.play()
     get<HTMLDetailsElement>('survey-orders').open = false
     notice.textContent = message
     if (next === 'inspector') storage.open = true
@@ -298,11 +374,19 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     if (view === 'breach') { enter('inspector'); return }
     if (view === 'preview' && profile.survey?.status !== 'active') {
       const start = profile.openMoorings?.includes(vergeMooring.id) && departure.value === vergeMooring.id ? vergeMooring.id : 'town'
-      void save(beginSurvey(profile, seedForNewSurvey(), station.selectedRig(), modifier.value as ContractModifier, start, order.value as Order),
+      void save(beginSurvey(profile, previewSeed ?? seedForNewSurvey(), station.selectedRig(), modifier.value as ContractModifier, start, order.value as Order),
         () => launch(start === vergeMooring.id))
     } else continueDive()
   }
 
+  const passage = button('dive-hollow-entry')
+  passage.onclick = () => {
+    if (!profile || busy || retry || view !== 'dive' || passage.hidden) return
+    const next = startExpedition(endSurvey(profile), 'carry', seedForNewSurvey())
+    station.stop()
+    passage.hidden = true
+    void save(next, () => enter('workshop'))
+  }
   skip.onclick = continueDive
   workshop.onclick = () => enter('workshop')
   retreat.onclick = () => {
@@ -310,6 +394,7 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     station.stop()
     void save(endSurvey(profile), () => enter('workshop', 'Retreated. Your banked hauls are safe.'))
   }
+  get<HTMLInputElement>('fit-candle').onchange = e => workshopChange(p => fitCandle(p, (e.target as HTMLInputElement).checked))
   order.onchange = unique.onchange = refresh
   button('token-redeem').onclick = () => {
     if (!profile || busy || retry || profile.survey?.status === 'active') return
@@ -326,6 +411,8 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
     if (!profile || busy || retry) return
     void save({ ...profile, settings: { ...profile.settings, toggle: toggle.checked } }, refresh)
   })
+  filter.onchange = refreshInventory
+  get('survey-description').ondragstart = event => event.dataTransfer?.setData('application/x-gravehook-item', selection)
   itemSelect.onchange = () => { selection = itemSelect.value; refreshInventory() }
   equip.onclick = () => {
     if (!profile || busy || retry) return
@@ -340,11 +427,18 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
 
   return {
     load,
+    showPassage(state: DiveSnapshot) {
+      passage.hidden = view !== 'dive' || state.phase !== 'steering' || !state.chaseItems?.jaw ||
+        Math.hypot(state.hook.x - hollowPassage.x, state.hook.y - hollowPassage.y) > hollowPassage.radius
+    },
     live: () => view === 'dive' && !busy && !retry,
     checkpoint(state: DiveSnapshot, terminal: boolean, docked: boolean, serviced: boolean, reason: string) {
       if (!profile || !profile.survey || view !== 'dive' || busy || retry) return
       const attempt = profile.survey.attemptId
-      let next = profile
+      let next = chaseCheckpoint(profile, attempt, state)
+      const chaseChanged = next !== profile
+      const rescued = state.rescue?.arrived && !forgeOpen(profile)
+      if (rescued) next = rescueOdda(next, attempt)
       const openedPassage = state.passage?.open && !profile.openPassage
       const pried = state.priedShell && !profile.priedShell
       if (pried) next = { ...next, priedShell: true }
@@ -355,9 +449,9 @@ export function mountSurvey(station: Station, seedForNewSurvey: () => number) {
       else if (docked) next = dockSurvey(next, attempt, lantern)
       if (!terminal) {
         if (next === profile) return
-        notice.textContent = pried ? 'Saving opened shell…' : openedPassage ? 'Saving shortcut…' : 'Saving mooring…'
+        notice.textContent = chaseChanged ? 'Saving discovery…' : rescued ? 'Helping Odda ashore…' : pried ? 'Saving opened shell…' : openedPassage ? 'Saving shortcut…' : 'Saving mooring…'
         void save(next, () => {
-          notice.textContent = pried ? 'Shardback shell opened.' : openedPassage ? 'Shortcut opened.' : serviced ? 'Serviced at Fork Landing. Chain repaired and lantern refilled.' :
+          notice.textContent = chaseChanged ? state.chaseItems?.grateOpen ? 'Grate opened.' : 'White Eel sighted. Return on another dive.' : rescued ? 'Odda is safe. The forge is open in town.' : pried ? 'Shardback shell opened.' : openedPassage ? 'Shortcut opened.' : serviced ? 'Serviced at Fork Landing. Chain repaired and lantern refilled.' :
             docked ? 'Docked at Fork Landing. Reel catches here to bank them.' :
             'Fork Landing opened. The Bell can return here on a later survey.'
         })

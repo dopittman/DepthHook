@@ -48,10 +48,13 @@ try {
     await guideWisp();
     await page.clock.runFor(4000);
     assert.equal((await state()).contact?.targetId, 'wisp');
+    const discovered = await profile();
+    assert.deepEqual(discovered.banked, initial.banked);
+    assert.deepEqual(discovered.survey, initial.survey);
     await page.reload();
     await waitScene();
     assert.deepEqual((await state()).hook, snapshotOrigin);
-    assert.deepEqual(await profile(), initial);
+    assert.deepEqual(await profile(), discovered);
     await guideWisp();
     await page.clock.runFor(4000);
     assert.equal((await state()).phase, 'latched');
@@ -81,7 +84,7 @@ try {
     }
     assert.equal((await state()).phase, 'hauled');
     await page.getByRole('button', { name: /retry/i }).waitFor();
-    assert.deepEqual(await profile(), initial, 'failed backup write rolls back the haul');
+    assert.deepEqual(await profile(), discovered, 'failed backup write rolls back the haul');
     const retry = page.getByRole('button', { name: /retry/i });
     if (touch) await retry.tap(); else await retry.press('Enter');
     await at('breach');

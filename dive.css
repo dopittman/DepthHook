@@ -122,3 +122,30 @@ input { accent-color:var(--brass); width:19px; height:19px }
 #build-slots small { display: block; line-height: 1.35 }
 #dive-power { display: flex; align-items: center; gap: 8px; margin-block: 6px; font-size: .9rem }
 #dive-power[hidden], #build-bench[hidden] { display: none }
+
+.town-winch { display:none }
+#survey-panel[data-view=workshop] .town-winch {
+  display:block; width:100%; height:clamp(118px,20vw,222px); object-fit:cover;
+  object-position:50% 51%; border-bottom:1px solid #8b7856; margin-bottom:14px
+}
+#dive-creep-label { display:flex; align-items:center; gap:.4em }
+#dive-creep-label[hidden] { display:none }
+#contract-chart { display:block; width:100%; max-width:540px; height:155px; object-fit:contain; background:#14241f; margin:8px 0 }
+#build-slots:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:10px 16px; background:#1b2721 }
+#build-slots [data-slot] { border-left:2px solid #b49c74; padding-left:8px }
+#build-slots select { max-width:100% }
+#survey-description[draggable=true] { cursor:grab }
+#survey-breach { background:linear-gradient(108deg,#34453b,#1d2a24 70%); border-block:1px solid #988161; padding:12px }
+#survey-breach img { border-radius:50%; box-shadow:0 0 0 4px #a58d6033 }
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.reduced-motion) #survey-panel[data-view=breach] #survey-specimen { animation:surface-haul .4s ease-out }
+  @keyframes surface-haul { from { transform:translateY(10px) rotate(-5deg); opacity:.5 } to { transform:none; opacity:1 } }
+}
+
+#survey-panel.region-active > :not(#regional-expedition):not(#survey-notice) { display:none }
+#survey-panel.region-active.region-retry > .survey-actions { display:flex }
+#survey-panel.region-active .survey-actions > :not(#survey-action) { display:none }
+#regional-expedition { border-block:1px solid var(--edge); margin:16px 0; padding:12px 0 }
+#save-files input[type=file] { width:min(100%,260px); height:auto; min-height:44px; padding-top:8px }
+#save-files button { margin-right:6px }
+#save-files { margin-block:12px }

@@ -1,3 +1,7 @@
+import { recallRig, rememberRig } from './rig-recipes.js'
+import { campaignStatus } from './expedition-profile.js'
+import { surveyRigTuning } from './dive-rig.js'
+import { applyPassives } from './passives.js'
 import { inventoryItems } from './token-exchange.js'
 import { buildChoices, buildPartName, buildPresets, buildSlots, starterBuildLoadout, type BuildSlot } from './build-gear.js'
 import { equipItem, type Profile } from './contract.js'
@@ -12,6 +16,7 @@ export function mountBuildBench(change: (update: (profile: Profile) => Profile) 
   const custom = new Option('Custom rig', '')
   custom.disabled = true
   preset.replaceChildren(custom, ...buildPresets.map(p => new Option(p.name, p.id)))
+  let shown: Profile | undefined
   const controls = buildSlots.map(slot => {
     const label = document.createElement('label')
     const caption = slot[0].toUpperCase() + slot.slice(1)
@@ -24,6 +29,16 @@ export function mountBuildBench(change: (update: (profile: Profile) => Profile) 
     label.append(caption, select)
     const field = document.createElement('div')
     field.append(label, hint)
+    field.dataset.slot = slot
+    field.ondragover = event => {
+      if (!fields.disabled && event.dataTransfer?.types.includes('application/x-gravehook-item')) event.preventDefault()
+    }
+    field.ondrop = event => {
+      event.preventDefault()
+      if (fields.disabled || !shown) return
+      const id = event.dataTransfer?.getData('application/x-gravehook-item')
+      if (id && inventoryItems(shown).some(item => item.id === id && item.slot === slot)) change(p => equipItem(p, id))
+    }
     fields.append(field)
     select.onchange = () => {
       const value = select.value
@@ -37,21 +52,38 @@ export function mountBuildBench(change: (update: (profile: Profile) => Profile) 
     }
     return { slot, select, hint }
   })
+  const name = document.querySelector<HTMLInputElement>('#rig-name')!
+  const store = document.querySelector<HTMLButtonElement>('#rig-save')!
+  const recall = document.querySelector<HTMLSelectElement>('#rig-recall')!
+  name.oninput = () => { store.disabled = fields.disabled || !name.value.trim() }
+  store.onclick = () => change(profile => rememberRig(profile, name.value))
+  recall.onchange = () => {
+    const selected = recall.value
+    if (selected) change(profile => recallRig(profile, selected))
+  }
   preset.onchange = () => {
     const selected = buildPresets.find(p => p.id === preset.value)
     if (selected) change(profile => ({ ...profile, equipped: {}, buildLoadout: { ...selected.loadout } }))
   }
   return (profile: Profile | undefined, visible: boolean, blocked: boolean) => {
+    shown = profile
     bench.hidden = !visible
     if (!profile || !visible) return
-    fields.disabled = preset.disabled = blocked
+    fields.disabled = preset.disabled = name.disabled = blocked
+    store.disabled = blocked || !name.value.trim()
+    recall.replaceChildren(new Option('Select saved rig', ''), ...(profile.rigRecipes ?? []).map(row => new Option(row.name)))
+    recall.disabled = blocked || !profile.rigRecipes?.length
     const loadout = profile.buildLoadout ?? starterBuildLoadout()
+    const fitted = inventoryItems(profile).filter(item => profile.equipped[item.slot] === item.id)
+    const stats = applyPassives(surveyRigTuning(profile.workshopRig ?? starterRig, fitted, 'standard', loadout), profile.passives)
+    document.getElementById('rig-stats')!.textContent = (stats.reach / 10).toFixed(1) + ' m reach · ' +
+      (stats.reelSpeed / 10).toFixed(1) + ' m/s haul · ' + stats.safeTension + ' safe tension · ' + stats.penetration + ' penetration'
     const matching = buildPresets.find(p => buildSlots.every(slot => p.loadout[slot] === loadout[slot]))
     preset.value = Object.keys(profile.equipped).length ? '' : matching?.id ?? ''
     description.textContent = preset.value ? matching!.description : 'Your fitted parts set the rig’s handling. The core supplies its utility.'
     for (const { slot, select, hint } of controls) {
       const acquired = inventoryItems(profile).filter(item => item.slot === slot)
-      const loans = buildChoices(slot)
+      const loans = buildChoices(slot, campaignStatus(profile).hasSignature ? ['maw-spring'] : [])
       const rig = profile.workshopRig ?? starterRig
       const fallback = slot === 'core' || slot === 'relic' ? 'Empty slot' :
         practiceParts[slot].find(part => part.id === rig[slot])!.label

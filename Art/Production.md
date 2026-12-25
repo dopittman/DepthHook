@@ -1,0 +1,27 @@
+# Verge asset production
+
+The four PNG masters in this folder are the original outputs from the built-in ImageGen tool. The game ships smaller WebP files. Each can be repainted or replaced independently. All four briefs used original descriptions without a reference image. No third-party illustration was imported. The historical SVG sprites remain available to the cast scene. The visual authoring source for the cavern boundaries, poses and breach treatment is `src/dive-renderer.ts`, `src/underwater.ts` and `dive.css`.
+
+| Master | In-game export | Production settings and use |
+|---|---|---|
+| town-winch-master.png | town-winch.webp | WebP quality 80, 1152 × 768. Crop around the suspended hook in the surface workshop. |
+| brass-hook-master.png | brass-hook.webp | Preserve alpha, 144 px wide, WebP quality 85. Draw at 15 × 21 world units and attach the main chain at the hook. |
+| verge-wisp-master.png | verge-wisp.webp | Preserve alpha, 192 px wide, WebP quality 85. Show the silhouette in the encounter, target preview and breach receipt. |
+| verge-shale-master.png | verge-shale.webp | WebP quality 80, 384 × 384. Sample four-by-four reusable patches inside solid collision tiles. Keep the rim free for the edge highlight. |
+| breach.wav and breach.dat | breach.mp3 | Original 1.4-second Sound effect and continuation source. MP3 quality 3. The successful bank shows the receipt with sound off. |
+
+A Wisp drifts at rest, shows a ring on latch, and pulses faster in a surge. The body comes up the same chain as the hook. The receipt lifts the specimen into the case on a successful bank. Reduced motion removes the pulse, rock and rise. The main chain has a dark outline, the echo uses a separate pale line and ring, and the copper seam and iron grate use distinct markings.
+
+The town brief started at 18:42 project-local time. The portrait integration capture completed at 18:47. Wisp and hook generation took 58 seconds in parallel. The solid shale pass took 21 seconds to generate. Source export, runtime integration and the first portrait check took approximately three further minutes for that cavern stretch. These are elapsed times for one small batch using existing collision, camera and lighting code. They exclude human review and rework following playtests.
+
+## Source prompts
+
+**Town.** Create an original wide landscape establishing shot for Gravehook, a grim coastal salvage game. Hand-painted gouache game environment with strong clean silhouettes and tactile etched detail. A small dockside town workshop built over a flooded stone mineshaft at dusk. Prominent weathered copper winch on the right, heavy iron hook suspended over the dark water in the middle, forge window and riggers’ huts left, light warm brass against deep bottle green stone and charcoal water. Readable composition at small phone size. Wide 3:2 image suitable for cropping to a shallow scenic banner. No people, text, lettering, UI, logos or frame.
+
+**Wisp.** An original game sprite of one underwater Wisp from a dark coastal salvage game. A little luminous pale turquoise bell-shaped deep sea organism like a tiny glass siphonophore, tilted diagonal, with a distinctive heart of soft amber light and three swept trailing tendrils. Hand-painted gouache, graphic heavy silhouette and warm edge highlights. Isolated, entire creature visible against actual transparent background, centered, generous padding, reads clearly at 32 pixels, no shadows on floor, no environment, no lettering. Square composition.
+
+**Hook.** An original game sprite for Gravehook: one distinctly C-shaped brass iron salvage hook pointing barb upward on the right with a top eye bolt and one short blue patinated shackle at twelve o'clock. Industrial maritime relic with a big clean brass silhouette, dark steel bevels with crisp pale edge lights, hand painted gouache. Front elevation, vertical, cutout on actual transparent background; centered square composition with the entire hook and eye visible. Must read clearly at 30px. No chain extending beyond the frame, no text, other objects or environment.
+
+**Shale.** Seamless square game environment material for the solid stone walls of an ancient flooded mine. Flat orthographic face of dark olive charcoal shale blocks with layered natural striations, tiny worn rivets, sparse oxidized copper mineral seams and chipped pale limestone edges. Broad quiet connected shapes, hand painted etched gouache game illustration. Even flat underwater lighting, muted cool greens, low contrast. Tileable on all four sides. Full bleed, no tunnel, openings, objects, subjects, creatures, letters or UI.
+
+**Breach.** Close perspective, a small submerged salvage winch lifting a catch into its specimen case. One damp chain clack, a short water splash, a soft brass latch closing and a brief tail of droplets. Original dry game sound effect with a clear onset and a quiet end. No speech or music.

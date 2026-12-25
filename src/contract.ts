@@ -1,4 +1,10 @@
-import { inventoryItems, validateExchanges, type Exchange } from './token-exchange.js'
+import { validateRecipes, type RigRecipe } from './rig-recipes.js'
+import { validateCampaign, campaignStatus, type CampaignLedger } from './expedition-profile.js'
+import { validateChase, type ChaseLedger } from './chase-items.js'
+import { validateTown, type TownLedger } from './town.js'
+import { validateCrafting, type CraftLedger } from './crafting.js'
+import { validatePassives } from './passives.js'
+import { inventoryItems, rawInventoryItems, validateExchanges, type Exchange } from './token-exchange.js'
 import { rollReward, validateReward, applyItems, type Reward, type RewardInput } from './rewards.js'
 import { practiceEncounter, type HuntId, type PracticeRig } from './practice.js'
 import { validateBuildLoadout, type BuildLoadout, type BuildSlot } from './build-gear.js'
@@ -52,6 +58,13 @@ interface LegacyProfile extends ProfileData {
 export interface Profile extends ProfileData {
   schemaVersion: 3
   buildLoadout?: BuildLoadout
+  rigRecipes?: RigRecipe[]
+  campaign?: CampaignLedger
+  chase?: ChaseLedger
+  town?: TownLedger
+  tutorial?: 'dismissed'
+  crafting?: CraftLedger
+  passives?: string[]
   exchanges?: Exchange[]
   priedShell?: true
   openPassage?: boolean
@@ -156,12 +169,23 @@ function validateInventory(value: Record<string, unknown>) {
 export function validateProfile(value: unknown): asserts value is Profile {
   requireField(record(value) && value.schemaVersion === 3, 'Unsupported profile version')
   validateCheckpoint(value)
+  requireField(value.tutorial === undefined || value.tutorial === 'dismissed', 'Unknown tutorial setting')
   validateExchanges(value as unknown as Profile)
+  if (value.crafting !== undefined) validateCrafting(value as unknown as Profile, rawInventoryItems(value as unknown as Profile))
   const legacyReceipts = validateInventory(value)
   if (value.buildLoadout !== undefined) validateBuildLoadout(value.buildLoadout)
   requireField(value.openPassage === undefined || typeof value.openPassage === 'boolean', 'Invalid passage checkpoint')
   requireField(value.priedShell === undefined || value.priedShell === true, 'Invalid shell checkpoint')
   validateSurveyLedger(value as unknown as Profile, legacyReceipts)
+  validatePassives(value as unknown as Profile)
+  validateTown(value as unknown as Profile)
+  validateChase(value as unknown as Profile)
+  const profile = value as unknown as Profile
+  validateCampaign(profile)
+  validateRecipes(profile)
+  if ([profile.buildLoadout, ...(profile.rigRecipes ?? []).map(row => row.parts), profile.survey?.loadout, ...profile.surveyHistory.map(s => s.loadout)].some(rig => rig?.winch === 'maw-spring')) {
+    requireField(campaignStatus(profile).hasSignature, 'Unearned Maw Spring')
+  }
 }
 
 // P2.1 saved enough capture provenance to backfill each banked haul exactly once.
@@ -203,6 +227,7 @@ export function lockEquipment(profile: Profile): Profile {
 }
 
 function allowEquipment(profile: Profile) {
+  requireField(!profile.campaign?.active, 'Finish the expedition before changing gear')
   requireField(profile.survey?.status !== 'active' || !profile.survey.equipmentLocked, 'This attempt already has a frozen rig')
   requireField(profile.contract?.status !== 'active' || !profile.contract.equipmentLocked, 'This attempt already has a frozen rig')
 }
@@ -232,7 +257,7 @@ export function contractTuning(profile: Profile) {
   const c = profile.contract
   requireField(c?.status === 'active', 'No active contract')
   return applyItems(contractBaseTuning(stages[c.stage], c.rig, c.modifier),
-    profile.rewards.filter(r => profile.equipped[r.item.slot] === r.item.id).map(r => r.item))
+    inventoryItems(profile).filter(item => profile.equipped[item.slot] === item.id))
 }
 
 export function startContract(profile: Profile, seed: number, rig: PracticeRig, modifier: ContractModifier = 'standard'): Profile {

@@ -1,8 +1,14 @@
+import { chaseLoadout, whiteEel } from './chase-items.js'
+import { forgeOpen } from './town.js'
+import { nessaDiveCue } from './field-guide.js'
+import { assistDecision, assistEligibility } from './haul-assist.js'
+import type { Profile } from './contract.js'
+import { applyPassives } from './passives.js'
 import { createProfileStore } from './profile-store.js'
 import { buildPresets } from './build-gear.js'
 import { inventoryItems } from './token-exchange.js'
 import { clearSegment, emberWisp, guidePath, verge, vergeMooring } from './cavern.js'
-import { createDiveRun, type DiveSnapshot, type DiveCheckpoint } from './dive.js'
+import { baseDiveRig, createDiveRun, type DiveSnapshot, type DiveCheckpoint } from './dive.js'
 import type { Point } from './domain.js'
 import { diveRigTuning, divePartEffects, surveyRigTuning } from './dive-rig.js'
 import { caughtSpecimens } from './survey.js'
@@ -46,10 +52,10 @@ const phases: Record<DiveSnapshot['phase'], string> = {
 }
 const catchActive = (state: DiveSnapshot) => state.phase === 'latched' || state.phase === 'reeling'
 const ended = (state: DiveSnapshot) => state.phase !== 'steering' && !catchActive(state)
-const guidance = (from: Point, to: Point, passageOpen = false, layoutSeed?: number) => {
-  const path = guidePath(from, to, passageOpen, layoutSeed)
+const guidance = (from: Point, to: Point, passageOpen = false, layoutSeed?: number, grateOpen = false) => {
+  const path = guidePath(from, to, passageOpen, layoutSeed, grateOpen)
   // Steer toward the furthest currently unobstructed waypoint; the physics still owns every step.
-  return path.reverse().find(point => clearSegment(from, point, 7, passageOpen, layoutSeed)) ?? path.at(-1)
+  return path.reverse().find(point => clearSegment(from, point, 7, passageOpen, layoutSeed, grateOpen)) ?? path.at(-1)
 }
 
 async function start() {
@@ -70,6 +76,7 @@ async function start() {
   let checkpoint: DiveCheckpoint | undefined
   let survey: ReturnType<typeof mountSurvey> | undefined
   let rideStarted: number | undefined
+  let nessaTeaching = false
   let checkpointBlocked = false
   const canPlay = () => rideStarted === undefined && (practice || Boolean(survey?.live()))
   let rig = { ...starterRig }
@@ -95,8 +102,33 @@ async function start() {
   const arrows = new Set<string>()
   const arrowsDown = () => ({ x: Number(arrows.has('ArrowRight')) - Number(arrows.has('ArrowLeft')),
     y: Number(arrows.has('ArrowDown')) - Number(arrows.has('ArrowUp')) })
-  const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock' | 'service' | 'lantern-toggle' | 'utility') => run.enqueue({ tick: state.tick + 1, type })
+  const command = (type: 'reel-start' | 'reel-stop' | 'abort' | 'dock' | 'service' | 'lantern-toggle' | 'utility' | 'rescue' | 'jaw') => run.enqueue({ tick: state.tick + 1, type })
 
+  const assist = button('assist')
+  let assistProfile: Profile | undefined, assistEnabled = false, assistNote = ''
+  let checkedLatch = -1, assistUnavailable: string | undefined
+  function stopAssist(message = '') {
+    if (!assistEnabled) return
+    assistEnabled = false
+    if (state.phase === 'reeling') command('reel-stop')
+    assistNote = message
+    assist.setAttribute('aria-pressed', 'false')
+  }
+  assist.onclick = () => {
+    if (paused || checkpointBlocked || !canPlay() || !catchActive(state) || assistUnavailable || pointer || held || pressedSpace) return
+    if (assistEnabled) stopAssist('Manual control.')
+    else { assistEnabled = true; assistNote = 'Haul assist on.' }
+    updateReadings()
+  }
+  function assistTick() {
+    if (!assistEnabled || !catchActive(state)) return
+    const action = assistDecision(state, tuning.safeTension ?? baseDiveRig.safeTension)
+    assistNote = action.reason
+    if (action.command) command(action.command)
+  }
+
+  button('jaw').onclick = () => { if (canPlay() && !paused && state.chaseItems?.jawUse) command('jaw') }
+  button('rescue').onclick = () => { if (canPlay() && !paused && state.rescue?.nearby) command('rescue') }
   const creep = element<HTMLInputElement>('creep')
   function steer(x: number, y: number) {
     const round = (n: number) => Math.round(n * 1000) / 1000
@@ -123,6 +155,7 @@ async function start() {
     held = false
   }
   function pressPull() {
+    stopAssist('Manual reel control.')
     if (!canPlay() || paused || !catchActive(state) || arrows.size && !held || pointer?.role === 'steer') return
     if (held && toggle.checked) stopPull()
     else if (!held) {
@@ -131,6 +164,7 @@ async function start() {
     }
   }
   function resetInputs() {
+    stopAssist()
     if (pointer) {
       const { owner, id } = pointer
       pointer = null
@@ -193,7 +227,7 @@ async function start() {
     owner.addEventListener('contextmenu', event => event.preventDefault())
   }
   toggle.onchange = () => { stopPull(); updateReadings() }
-  motion.onchange = () => update()
+  motion.onchange = () => { document.documentElement.classList.toggle('reduced-motion', motion.checked); update() }
   motionQuery.addEventListener('change', () => update())
   reel.onclick = event => {
     // Assistive technology may activate a button without sending pointer or key events.
@@ -203,6 +237,7 @@ async function start() {
     }
   }
   function activateUtility() {
+    stopAssist('Manual control.')
     if (canPlay() && !paused && state.utility?.eligible && !ended(state)) command('utility')
   }
   button('utility').onclick = activateUtility
@@ -219,9 +254,11 @@ async function start() {
     }
     if (event.code === 'KeyL' && !event.repeat && !button('lantern').disabled) {
       event.preventDefault()
+      stopAssist('Manual control.')
       command('lantern-toggle')
     }
     if (event.code.startsWith('Arrow')) {
+      stopAssist('Manual control.')
       event.preventDefault()
       guiding = ''
       arrows.add(event.code)
@@ -256,6 +293,7 @@ async function start() {
   }
   pause.onclick = togglePause
   button('lantern').onclick = () => {
+    stopAssist('Manual control.')
     if (canPlay() && !paused && !ended(state) && state.lantern?.fuel) command('lantern-toggle')
   }
   button('service').onclick = () => {
@@ -287,6 +325,8 @@ async function start() {
   button('skip-ride').onclick = finishRide
   function launch(clearChart: boolean, bellRide = false) {
     resetInputs()
+    checkedLatch = -1
+    assistNote = ''
     creep.checked = false
     element('creep-label').hidden = !checkpoint?.encounters
     run.dispose()
@@ -315,7 +355,7 @@ async function start() {
     if (practiceRig.value === 'saved' && savedPractice) {
       rig = { ...savedPractice.workshopRig ?? starterRig }
       const items = inventoryItems(savedPractice).filter(item => savedPractice.equipped[item.slot] === item.id)
-      tuning = surveyRigTuning(rig, items, 'standard', savedPractice.buildLoadout)
+      tuning = applyPassives(surveyRigTuning(rig, items, 'standard', savedPractice.buildLoadout), savedPractice.passives)
     } else tuning = preset ? surveyRigTuning(rig, [], 'standard', preset.loadout) : diveRigTuning(rig)
     tuning = { ...tuning, massScale: Number(element<HTMLSelectElement>('mass').value) }
     launch(true)
@@ -344,7 +384,7 @@ async function start() {
     if (pointer?.role === 'steer') aim = renderer.screenToWorld(pointer.point)
     else if (guiding) {
       const target = state.targets.find(t => t.id === guiding)
-      if (target && inLanternLight(state, target) && renderer.visible(target)) aim = guidance(state.hook, target, state.passage?.open, state.layoutSeed)
+      if (target && inLanternLight(state, target) && renderer.visible(target)) aim = guidance(state.hook, target, state.passage?.open, state.layoutSeed, state.chaseItems?.grateOpen)
       if (!aim) guiding = ''
     }
     if (aim) {
@@ -396,6 +436,24 @@ async function start() {
         'Fork Landing · Descend from town to the first fork, then steer right to the landing.')
     }
     const latched = catchActive(state), terminal = ended(state)
+    element('assist-panel').hidden = practice || !latched
+    if (!practice && latched) {
+      if (checkedLatch !== state.contact!.tick) {
+        checkedLatch = state.contact!.tick
+        assistUnavailable = assistEligibility(state, assistProfile)
+      }
+      assist.disabled = unavailable || Boolean(assistUnavailable) || held || Boolean(pointer) || pressedSpace
+      assist.setAttribute('aria-pressed', String(assistEnabled))
+      setText(assist, assistEnabled ? 'Stop assist' : 'Assist haul')
+      setText(element('assist-status'), assistUnavailable ?? assistNote)
+    }
+    const tool = state.chaseItems
+    button('jaw').hidden = !tool?.jaw
+    button('jaw').disabled = unavailable || terminal || !tool?.jawUse
+    setText(button('jaw'), tool?.jawUse === 'armor' ? 'Bite armor with Jaw' : 'Open grate with Jaw')
+    const rescue = state.rescue
+    button('rescue').hidden = !rescue?.nearby || rescue.carrying || rescue.arrived
+    button('rescue').disabled = unavailable || terminal
     const power = state.utility
     element('power').hidden = !power || riding
     if (power) {
@@ -453,7 +511,7 @@ async function start() {
     const warnings: string[] = []
     if (light && !terminal && !riding) {
       if (light.biteWarning) warnings.push('Bite incoming on the empty chain! Steer back up the throat to clear the line.')
-      if (light.reachLimited) warnings.push('Chain at full reach. Steer toward your anchor.')
+      if (light.reachLimited || state.length >= state.reach - 0.05) warnings.push('Chain at full reach. Steer toward your anchor.')
       else if (state.length >= state.reach * .9) warnings.push('Nearly out of chain. Turn back or take a shorter route.')
       if (!light.fuel) warnings.push('Fuel empty. The hook’s glow still lets you steer and haul.')
       else if (light.fuel <= 20) {
@@ -473,10 +531,11 @@ async function start() {
     }
     if (practice && terminal) messages[state.phase] += ' Practice · ' + (state.tick / 30).toFixed(1) + ' s · ' + (100 - state.integrity).toFixed(1) + ' wear.'
     const capture = state.capture
+    if (rescue?.carrying) messages.steering = 'Odda is aboard. Steer back to the winch or Fork Landing.'
     setText(hint, riding ? 'The chain will run from the Bell at Fork Landing.' : paused ? 'Dive paused.' : terminal ? messages[state.phase] :
-      state.threat?.label ?? state.encounter?.cue ?? (capture?.snagged ? 'Load snagged. Slide sideways while pulling to swing clear.' :
+      state.threat?.label ?? (rescue?.carrying ? messages.steering : capture?.snagged ? 'Load snagged. Slide sideways while pulling to swing clear.' :
       capture?.scraping ? 'Load scraping. Swing while pulling to ease strain.' :
-      capture && state.length < .1 && capture.resistance > 0 ? 'Resistance remains. Keep pulling to secure the catch.' : messages[state.phase]))
+      capture && state.length < .1 && capture.resistance > 0 ? 'Resistance remains. Keep pulling to secure the catch.' : (nessaTeaching ? nessaDiveCue(state) : undefined) ?? state.encounter?.cue ?? messages[state.phase]))
   }
   const step = 1000 / 30
   function frame(now: number) {
@@ -491,6 +550,8 @@ async function start() {
       const startTick = state.tick
       const startMooring = state.mooring
       const hadService = state.lantern?.serviceUsed
+      const oldChase = state.chaseItems
+      const hadRescue = state.rescue?.arrived
       const hadPriedShell = state.priedShell
       const hadPassage = state.passage?.open
       const elapsed = Math.max(0, now - previous)
@@ -503,6 +564,7 @@ async function start() {
       accumulated += Math.min(elapsed, 250)
       while (accumulated + 1e-7 >= step && !ended(state)) {
         steerTick()
+        assistTick()
         before = state
         state = run.advance(step)
         accumulated -= step
@@ -511,10 +573,11 @@ async function start() {
       renderer.draw(pose, motion.checked)
       if (startTick !== state.tick) {
         updateReadings()
+        survey?.showPassage(state)
         const terminal = ended(state)
         const bankChanged = state.mooring?.bank !== startMooring?.bank
         const serviced = Boolean(!hadService && state.lantern?.serviceUsed)
-        if (survey && (terminal || bankChanged || serviced || state.priedShell !== hadPriedShell || state.passage?.open !== hadPassage || state.mooring?.open !== startMooring?.open)) {
+        if (survey && (terminal || bankChanged || serviced || oldChase?.grateOpen !== state.chaseItems?.grateOpen || oldChase?.eelSighted !== state.chaseItems?.eelSighted || state.rescue?.arrived !== hadRescue || state.priedShell !== hadPriedShell || state.passage?.open !== hadPassage || state.mooring?.open !== startMooring?.open)) {
           const docked = bankChanged && run.events().some(event => event.tick > startTick && event.type === 'mooring-docked')
           survey.checkpoint(state, terminal, docked, serviced, hint.textContent ?? phases[state.phase])
         }
@@ -536,13 +599,15 @@ async function start() {
         }
       },
       launch(profile, bellRide) {
+        assistProfile = profile
         const saved = profile.survey!
+        nessaTeaching = profile.tutorial !== 'dismissed' && !profile.rewards.some(r => r.item.provenance.species === 'wisp')
         seed = saved.seed
         rig = { ...saved.rig }
         const equipped = inventoryItems(profile).filter(item => profile.equipped[item.slot] === item.id)
-        tuning = surveyRigTuning(rig, equipped, saved.modifier, saved.loadout)
+        tuning = applyPassives(surveyRigTuning(rig, equipped, saved.modifier, saved.loadout), profile.passives)
         checkpoint = { capturedIds: caughtSpecimens(saved.captures).map(capture => capture.targetId), integrity: saved.integrity,
-          ...(saved.rulesVersion === 2 && { encounters: true, layoutSeed: saved.seed, priedShell: profile.priedShell }),
+          ...(saved.rulesVersion === 2 && { encounters: true, layoutSeed: saved.seed, priedShell: profile.priedShell, oddaRescued: forgeOpen(profile), chaseItems: chaseLoadout(profile) }),
           ...(profile.openPassage && { passageOpen: true }),
           lantern: saved.lantern ?? fullLantern(),
           mooring: { open: profile.openMoorings?.includes(vergeMooring.id) ?? false, start: checkpointBank(saved.origin) } }
