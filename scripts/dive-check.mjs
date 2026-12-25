@@ -96,6 +96,9 @@ try {
       await page.keyboard.down('ArrowRight');
     }
     await frames(4);
+    const loaded = await page.evaluate(() => window.gravehookDive.chainPose().chain);
+    const loadedLength = loaded.slice(1).reduce((total,p,i) => total + Math.hypot(p.x-loaded[i].x,p.y-loaded[i].y),0);
+    assert.ok(loadedLength < (await state()).length + 8, 'loaded links take up the free return loop');
     if (!touch) await page.keyboard.up('ArrowRight');
     for (let i = 0; i < 700; i += 5) {
       await frames(5);

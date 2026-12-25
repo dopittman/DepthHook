@@ -6,7 +6,7 @@ import { cavernRows, guidePath, verge, vergeMooring } from '../dist/cavern.js'
 import { between, distance, extendRoute } from '../dist/dive-route.js'
 import { createDiveRun } from '../dist/dive.js'
 import { diveRecordings } from '../dist/dive-fixture.js'
-import { underwaterPose } from '../dist/underwater.js'
+import { createDiveChain } from '../dist/underwater.js'
 import { beginSurvey, freshProfile, settleSurvey, validateProfile } from '../dist/contract.js'
 
 const asPoint = ({ x, y }) => ({ x, y })
@@ -72,7 +72,8 @@ const long = {
   ...spectral.snapshot, phase: 'steering', tick: 1, layoutSeed: worst.seed, route: worst.route.points, length: worst.route.length,
   reach: worst.reach, hook: worst.route.points.at(-1), contact: null, capture: null, utility: undefined
 }
-assert.ok(underwaterPose(long, false).chain.length <= 96)
+const longChain = createDiveChain().advance(long, false)
+assert.ok(longChain.chain.length <= 96)
 parity()
 let stash = freshProfile()
 for (let i = 0; i < 240; i++) {
@@ -86,7 +87,7 @@ try {
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--enable-precise-memory-info'] })
   console.log('Headless Chromium ' + browser.version() + ' · ' + os.platform() + '/' + os.arch() + ' · ' + os.cpus()[0].model + ' · 256 map combinations · 40 seeded rig pairs at 30/60 fps')
   console.log('Longest charted route ' + (worst.route.length / 10).toFixed(1) + ' m (seed ' + worst.seed + '), ' + worst.mostPins +
-    ' maximum route points, ' + underwaterPose(long, false).chain.length + ' rendered long-chain points, ' + spectral.snapshot.targets.length +
+    ' maximum route points, ' + longChain.chain.length + ' rendered long-chain points, ' + spectral.snapshot.targets.length +
     ' concurrent targets and ' + spectral.events + ' events through spectral echo latch.')
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const page = await browser.newPage({ viewport, hasTouch: viewport.width < 500 })
@@ -104,6 +105,7 @@ try {
     const report = await page.evaluate(async ({ long, spectral }) => {
       const { mountDive } = await import('./dive-renderer.js'), host = document.querySelector('#stage')
       const { mountExpeditionScene } = await import('./expedition-scene.js')
+      const { createDiveChain } = await import('./underwater.js')
       const renderer = await mountDive(host)
       const canvas = host.querySelector('canvas')
       const backend = canvas.getContext('2d') ? 'Canvas 2D' : 'WebGL'
@@ -120,11 +122,12 @@ try {
       let peakHeap = performance.memory?.usedJSHeapSize ?? 0
       const scores = {}
       for (const [name, snapshot] of [['spectral', spectral], ['longRoute', long], ['reducedRoute', long]]) {
-        const periods = [], cpu = []
+        const periods = [], cpu = [], chain = createDiveChain()
         let last = await nextFrame()
         for (let i = 0; i < 75; i++) {
           const stamp = await nextFrame(), start = performance.now()
-          renderer.draw({ ...snapshot, tick: snapshot.tick + i }, name === 'reducedRoute')
+          const state = { ...snapshot, tick: snapshot.tick + i }, reduced = name === 'reducedRoute'
+          renderer.draw(state, reduced, undefined, chain.advance(state,reduced))
           if (i >= 5) { periods.push(stamp - last); cpu.push(performance.now() - start) }
           last = stamp
           peakHeap = Math.max(peakHeap, performance.memory?.usedJSHeapSize ?? 0)

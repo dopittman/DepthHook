@@ -7,13 +7,13 @@ import type { DiveSnapshot } from './dive.js'
 import { cavernRows, emberWisp, verge, vergeMooring, hollowPassage, jawGrate, weakPassage } from './cavern.js'
 import { tracePath } from './phaser.js'
 import { waterCurrent } from './hook-physics.js'
-import { underwaterPose } from './underwater.js'
+import { drawSteelChain, hookEye, type ChainPose } from './chain-art.js'
 
 declare const Phaser: typeof PhaserAPI
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
 interface DiveRenderer {
-  draw(state: DiveSnapshot, reducedMotion: boolean, ridingBell?: Point): void
+  draw(state: DiveSnapshot, reducedMotion: boolean, ridingBell?: Point, pose?: ChainPose): void
   screenToWorld(point: Point): Point
   worldToScreen(point: Point): Point
   visible(point: Point): boolean
@@ -209,7 +209,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             target.id, this.add.image(target.x, target.y, target.species).setDisplaySize(target.radius * 2, target.radius * 2)
           ]))
           const marks = this.add.graphics()
-          const hook = this.add.image(verge.origin.x, verge.origin.y, 'hook').setDisplaySize(15, 21)
+          const hook = this.add.image(verge.origin.x, verge.origin.y, 'hook').setOrigin(hookEye.x, hookEye.y).setDisplaySize(16, 21)
           const camera = this.cameras.main.setOrigin(0, 0)
           let origin = { x: 0, y: 0 }, zoom = 1, width = 0, height = 0
           let previousHook: Point | undefined
@@ -226,7 +226,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               point.y >= origin.y && point.y <= origin.y + height / zoom
           }
           queueMicrotask(() => this.game.loop.sleep())
-          resolve({ worldToScreen, screenToWorld, visible, draw: (state, reduced, ridingBell) => {
+          resolve({ worldToScreen, screenToWorld, visible, draw: (state, reduced, ridingBell, pose) => {
             if (layoutSeed !== state.layoutSeed || grateOpen !== Boolean(state.chaseItems?.grateOpen)) {
               grateOpen = Boolean(state.chaseItems?.grateOpen)
               layoutSeed = state.layoutSeed
@@ -281,12 +281,9 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               else if (state.mooring.bank === vergeMooring.id) drawBell(landing, vergeMooring)
             }
             const tension = state.capture?.tension ?? 0
-            const { chain, angle } = underwaterPose(state, reduced)
+            const { chain, angle } = pose ?? { chain: state.route, angle: 0 }
             marks.clear()
-            if (!ridingBell) {
-              tracePath(marks.lineStyle(3, 0x151d1b), chain).strokePath()
-              tracePath(marks.lineStyle(1.6, tension > 75 ? 0xf08e66 : 0xd3a776), chain).strokePath()
-            }
+            if (!ridingBell) drawSteelChain(marks, chain, tension)
             if (state.chaseItems?.jaw && inLanternLight(state, hollowPassage)) {
               const { x, y } = hollowPassage
               marks.lineStyle(3, 0x86cec3).strokeRoundedRect(x - 13, y - 20, 26, 38, 7)
@@ -328,7 +325,8 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               }
               if (state.contact?.targetId === t.id) marks.lineStyle(1.4, 0xd2c39c).strokeCircle(t.x, t.y, t.radius + 3)
             }
-            hook.setPosition(state.hook.x, state.hook.y).setRotation(angle).setVisible(!ridingBell)
+            const eye = chain.at(-1) ?? state.hook
+            hook.setPosition(eye.x, eye.y).setRotation(angle).setVisible(!ridingBell)
             const { renderer, scene } = this.game
             renderer.preRender()
             scene.render(renderer)

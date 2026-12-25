@@ -1,3 +1,6 @@
+import { createChainPresentation } from './underwater.js'
+import { tileSegmentClear } from './cavern.js'
+import { waterCurrent } from './hook-physics.js'
 import { choosePhaserRenderer } from './phaser-backend.js'
 import { fieldRegion, quarryIds, tools, toolPassages, type FieldTool } from './field-kit.js'
 import { reduceMotion, gameKey } from './input-settings.js'
@@ -6,6 +9,7 @@ import type { Point } from './domain.js'
 import { regionForOrder, type CampaignRegion } from './campaign-content.js'
 import { createExpeditionRun } from './hollow-encounter.js'
 import { tracePath } from './phaser.js'
+import { drawSteelChain, hookEye, type ChainPose } from './chain-art.js'
 
 declare const Phaser: typeof PhaserAPI
 type Run = ReturnType<typeof createExpeditionRun>
@@ -80,11 +84,10 @@ function jelly(ink: Ink, p: Point, radius: number, wave: number) {
     ink.lineStyle(1.4, 0x94e8d1, .86).lineBetween(x, p.y + 2, x + wave, p.y + radius * 1.35)
   }
 }
-function paintCatch(ink: Ink, s: ExpeditionFrame, reduced: boolean) {
+function paintCatch(ink: Ink, s: ExpeditionFrame, reduced: boolean, pose: ChainPose) {
   ink.clear()
   const wave = reduced ? 0 : Math.sin(s.tick / 13) * 2
-  tracePath(ink.lineStyle(3.6, 0x0b1017), s.route).strokePath()
-  tracePath(ink.lineStyle(1.8, s.tension > 70 ? 0xff8d70 : 0xcbb27e), s.route).strokePath()
+  drawSteelChain(ink, pose.chain, s.tension)
   if (s.exit) {
     const {x,y,open} = s.exit
     ink.lineStyle(3,open ? 0xa9d6bb : 0xa78d7d).strokeRoundedRect(x-13,y-20,26,38,11)
@@ -165,6 +168,15 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
   const region = fieldRegion(regionForOrder(options.order, options.seed),options.kit?.tool)
   const run = createExpeditionRun(options), step = 1000 / 30
   let state = run.snapshot(), eventCount = 0, accumulator = 0, blocked = false, paused = false, disposed = false
+  let lastState = state
+  const chain = createChainPresentation()
+  function advanceChain() {
+    return chain.advance({ tick: state.tick, route: state.route, reducedMotion: reduceMotion(),
+      pulling: state.phase === 'reeling', tension: state.tension,
+      current: (p,t) => waterCurrent(p,t,options.seed),
+      clear: (a,b) => tileSegmentClear(region.rows,region.tileSize,a,b,2.6) })
+  }
+  advanceChain()
   let axis = { x: 0, y: 0 }, pointer: { id: number, x: number, y: number } | undefined, spaceHeld = false
   const keys = new Set<string>(), subscriptions = new AbortController()
   const opts = { signal: subscriptions.signal }
@@ -257,7 +269,7 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
       paintCavern(this, region, options.kit?.tool)
       this.marks = this.add.graphics()
       this.nameplate = this.add.text(0,0,'',{fontFamily:'Georgia, serif',fontSize:'12px',color:'#f2e7c9',backgroundColor:'#211f27',padding:{x:3,y:1}}).setOrigin(.5,1).setVisible(false)
-      this.hook = this.add.image(0, 0, 'hollow-hook').setDisplaySize(17, 23)
+      this.hook = this.add.image(0, 0, 'hollow-hook').setOrigin(hookEye.x, hookEye.y).setDisplaySize(17, 23)
       this.cameras.main.setOrigin(0, 0)
     }
     update(_now: number, elapsed: number) {
@@ -265,7 +277,9 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
       if (!blocked && !paused && !document.hidden && !['hauled', 'broken', 'aborted', 'crossed'].includes(state.phase)) accumulator += Math.min(elapsed, 250)
       while (accumulator + 1e-7 >= step && !blocked && !paused && !disposed) {
         applySteer()
+        lastState = state
         state = run.advance(step)
+        advanceChain()
         accumulator -= step
         const events = run.events()
         const next = events.slice(eventCount)
@@ -280,13 +294,20 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
       cameraX = Math.max(0, Math.min(region.width - w / zoom, state.hook.x - w / zoom / 2))
       cameraY = Math.max(0, Math.min(region.height - h / zoom, state.hook.y - h / zoom * .44))
       this.cameras.main.setScroll(cameraX, cameraY).setZoom(zoom)
-      paintCatch(this.marks, state, reduceMotion())
+      const blend = !blocked && !paused && lastState.phase === state.phase && state.tick === lastState.tick+1 &&
+        state.route.length === lastState.route.length && state.route.slice(0,-1).every((p,i) =>
+          p.x === lastState.route[i].x && p.y === lastState.route[i].y) ? Math.max(0,accumulator/step) : 1
+      const interpolatedEye = {x:lastState.hook.x+(state.hook.x-lastState.hook.x)*blend,
+        y:lastState.hook.y+(state.hook.y-lastState.hook.y)*blend}
+      const chainPose = chain.frame(interpolatedEye,blend)
+      paintCatch(this.marks, state, reduceMotion(), chainPose)
       const named = state.quarry
       const marked = named && (named.stage === 'hunt' || (named.stage === 'sight' && named.observed)) ?
         state.targets.find(t=>t.id === named.target) : undefined
       this.nameplate?.setVisible(Boolean(marked))
       if (named && marked) this.nameplate?.setText(named.name).setPosition(marked.x,marked.y-marked.radius-17)
-      this.hook.setPosition(state.hook.x, state.hook.y)
+      const eye = chainPose.chain.at(-1) ?? state.hook
+      this.hook.setPosition(eye.x, eye.y).setRotation(chainPose.angle)
     }
   }
   const game = new Phaser.Game({ parent: host, type: choosePhaserRenderer(Phaser), width: host.clientWidth || 360, height: host.clientHeight || 400,

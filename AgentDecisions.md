@@ -37,3 +37,5 @@
 - Persist named rigs with their reusable lantern and secondary utility. Older named rigs without field-locker fields continue to restore the legacy fittings. A saved motion preference can follow the system, reduce movement or restore full movement.
 
 - Price a mastered offline job from the matching rig and route sample so a faster historical fitting cannot inflate its rate. On a guided descent, retain the last observed world position when the selected creature leaves the camera. Update that position on the next sighting.
+
+- Keep the player in control of the hook eye. Simulate the hanging chain at 30 Hz downstream of that movement, with link inertia, winch take-up, local water drag and sliding rock contacts. Support the brass hook against terrain at its measured outline. This preserves existing catch, reach and replay rules while allowing new current fields to influence individual links.

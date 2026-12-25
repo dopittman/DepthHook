@@ -40,3 +40,7 @@ The build includes `content-inventory.json` with stable item IDs, source bosses,
 ## Local candidate files
 
 Build `0.1.0-7372e2138970` targets Apple Silicon Macs running macOS 14 or later. The archive passed local signature verification, offline startup, checkpoint persistence and native JSON export after a clean extraction. [macOS archive](../packages/Gravehook-0.1.0-7372e2138970-mac-arm64-0254343c37.zip) · [Gameplay trailer](../packages/media/gravehook-gameplay.mp4)
+
+### Underwater chain update
+
+Build `0.1.0-8794e2a87467` adds jointed link motion and hook contact to the playable dives. Run `node scripts/chain-check.mjs` after building for the live descent, reversal, floor contact and Wisp haul. [Updated macOS archive](../packages/Gravehook-0.1.0-8794e2a87467-mac-arm64-0254343c37.zip) · [Chain movement clip](../packages/media/submerged-chain.mp4)

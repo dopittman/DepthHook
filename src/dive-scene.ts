@@ -1,3 +1,4 @@
+import { createDiveChain } from './underwater.js'
 import { controlHints } from './control-hints.js'
 import { reduceMotion, gameKey, keyLabel, useInputSettings } from './input-settings.js'
 import { fieldLoadout } from './field-kit.js'
@@ -116,6 +117,8 @@ async function start() {
   }
   let run = createDiveRun(seed, [], tuning)
   let state = run.snapshot(), before = state
+  let chain = createDiveChain()
+  let chainPose = chain.advance(state, motion.checked)
   let lastGuidedPosition:Point|undefined
   let paused = false, guiding = '', lastSteer = { x: 0, y: 0 }, lastSwing = 0
   let held = false, pressedSpace = false
@@ -363,6 +366,8 @@ async function start() {
     run.dispose()
     run = createDiveRun(seed, [], tuning, 2, checkpoint)
     state = run.snapshot()
+    chain = createDiveChain()
+    chainPose = chain.advance(state, motion.checked)
     before = state
     lastSteer = { x: 0, y: 0 }
     lastSwing = 0
@@ -408,7 +413,7 @@ async function start() {
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
-  Object.assign(window, { gravehookDive: { snapshot: () => run.snapshot(), trace, worldToScreen: renderer.worldToScreen } })
+  Object.assign(window, { gravehookDive: { snapshot: () => run.snapshot(), chainPose: () => structuredClone(chainPose), trace, worldToScreen: renderer.worldToScreen } })
   button('trace').disabled = false
 
   function steerTick() {
@@ -445,7 +450,8 @@ async function start() {
   }
   function update() {
     if (element('station').hidden) return
-    renderer.draw(state, motion.checked, rideStarted === undefined ? undefined : bellPosition(performance.now()))
+    chainPose = chain.advance(state, motion.checked)
+    renderer.draw(state, motion.checked, rideStarted === undefined ? undefined : bellPosition(performance.now()), chainPose)
     updateReadings()
   }
   function updateReadings() {
@@ -589,7 +595,7 @@ async function start() {
       if (motion.checked || now - rideStarted >= 1700) finishRide()
       else {
         const bell = bellPosition(now)
-        renderer.draw(state, motion.checked, bell)
+        renderer.draw(state, motion.checked, bell, chainPose)
         setText(readings.depth, metres(bell.y - verge.origin.y))
       }
     } else if (canPlay() && !paused && !ended(state)) {
@@ -613,10 +619,12 @@ async function start() {
         assistTick()
         before = state
         state = run.advance(step)
+        chain.advance(state, motion.checked)
         accumulated -= step
       }
       const pose = ended(state) ? state : interpolateDive(before, state, Math.max(0, accumulated / step))
-      renderer.draw(pose, motion.checked)
+      chainPose = chain.frame(pose.hook, ended(state) || before.phase !== state.phase ? 1 : Math.max(0, accumulated / step))
+      renderer.draw(pose, motion.checked, undefined, chainPose)
       if (startTick !== state.tick) {
         updateReadings()
         survey?.showPassage(state)
