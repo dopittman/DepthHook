@@ -1,7 +1,8 @@
+import { createCinematicRenderer, type CinematicActor } from './cinematic-renderer.js'
 import { swimCycle, swimFrameSize } from './creature-sprites.js'
 import { chainPoints, chainColor, spoolSpoke, creatureArt, contactHalo } from './chain.js'
 import type { Snapshot } from './domain.js'
-import type { ShaftAssets, ShaftRenderer } from './renderer.js'
+import { shaftWinch, type ShaftAssets, type ShaftRenderer } from './renderer.js'
 
 declare const PIXI: typeof import('pixi.js')
 
@@ -23,10 +24,13 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
   host.append(canvas)
 
   const shaft = PIXI.Sprite.from(assets.shaft)
+  shaft.width=360;shaft.height=560
+  const optics=createCinematicRenderer(canvas)
   const wisps = new PIXI.Container()
   const lines = new PIXI.Graphics()
   const hook = PIXI.Sprite.from(assets.hook)
   hook.anchor.set(0.5)
+  hook.width=19;hook.height=23
   app.stage.addChild(shaft, wisps, lines, hook)
 
   function resize() {
@@ -47,6 +51,7 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
   const sprites = new Map<string,{image: InstanceType<typeof PIXI.Sprite>,cycle:ReturnType<typeof swimCycle>}>()
   return {
     draw(state: Snapshot) {
+      const actors:CinematicActor[]=[]
       lines.clear()
       const halo = contactHalo(state)
       const [first, ...rest] = chainPoints(state, motion.matches)
@@ -72,7 +77,9 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
           sprites.set(target.id,actor)
         }
         const cue = target.id===state.contact?.targetId ? state.threat?.stage : undefined
-        actor.image.texture = textures[model][actor.cycle(model,target,state.tick,motion.matches,cue)]
+        const frame=actor.cycle(model,target,state.tick,motion.matches,cue)
+        actor.image.texture = textures[model][frame]
+        actors.push({id:target.id,x:target.x,y:target.y,material:model,radius:target.radius*1.325,frame})
         actor.image.position.set(target.x,target.y)
         actor.image.width = actor.image.height = target.radius*2.65
         if (halo && target.id === state.contact?.targetId) {
@@ -81,6 +88,9 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
       }
       hook.position.set(state.hook.x, state.hook.y)
       app.render()
+      actors.push(shaftWinch,{id:'hook',...state.hook,radius:10,width:19,height:23})
+      optics.render({tick:state.tick,reducedMotion:motion.matches,origin:{x:0,y:0},view:{width:360,height:560},
+        region:'shaft',light:state.hook,chain:chainPoints(state,motion.matches),actors})
     }
   }
 }

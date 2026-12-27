@@ -1,3 +1,5 @@
+import { createCinematicRenderer, type CinematicActor, type CinematicFrame } from './cinematic-renderer.js'
+import { cavernSurface, ledgeMaterials } from './cavern-surface.js'
 import { createChainPresentation } from './underwater.js'
 import { tileSegmentClear } from './cavern.js'
 import { waterCurrent } from './hook-physics.js'
@@ -23,31 +25,7 @@ type Ink = PhaserAPI.GameObjects.Graphics
 function paintCavern(scene: PhaserAPI.Scene, region: CampaignRegion, tool?: FieldTool) {
   const ink = scene.add.graphics(), size = region.tileSize
   const hollow = region.id === 'hollow', chapel = region.id === 'ossuary'
-  const rock = hollow ? 0x262332 : chapel ? 0x37302c : 0x1a3039
-  const ribColor = hollow ? 0x524457 : chapel ? 0x786854 : 0x3e6268
-  ink.fillStyle(hollow ? 0x171824 : chapel ? 0x231e21 : 0x111d29).fillRect(0, 0, region.width, region.height)
-  // The dim arches belong to the rear wall. Bright ribs mark the solid edge.
-  for (let r = 0; r < region.rows.length; r++) for (let c = 0; c < region.rows[r].length; c++) {
-    const x = c * size, y = r * size, grain = (c * 31 + r * 17) % 19
-    if (region.rows[r][c] === '.') {
-      if ((c + r) % 3 === 0) {
-        ink.lineStyle(2, 0x746987, .17).beginPath().arc(x + 34, y + 36, 27, Math.PI * 1.07, Math.PI * 1.85).strokePath()
-        ink.fillStyle(0x91b4ac, .42).fillCircle(x + grain, y + 7 + grain, 1.1)
-      }
-      continue
-    }
-    ink.fillStyle(rock).fillRect(x, y, size, size)
-    ink.lineStyle(1, 0x44404b, .75).lineBetween(x + 2, y + grain, x + 18, y + grain + 9)
-    for (const side of [-1, 1]) {
-      if (region.rows[r][c + side] !== '.') continue
-      const lip = x + (side > 0 ? size : 0)
-      const rib = [{ x: lip - side * 12, y }, { x: lip, y: y + 4 }, { x: lip - side * 5, y: y + size * .66 }, { x: lip - side * 14, y: y + size }]
-      tracePath(ink.fillStyle(ribColor), rib).closePath().fillPath()
-      tracePath(ink.lineStyle(2, 0x9a8596, .86), rib.slice(1)).strokePath()
-    }
-    if (region.rows[r - 1]?.[c] === '.') ink.lineStyle(3, 0x807086).lineBetween(x, y + 1, x + 48, y + 1)
-    if (region.rows[r + 1]?.[c] === '.') ink.lineStyle(2, 0x665976).lineBetween(x, y + 47, x + 48, y + 47)
-  }
+  const surface=cavernSurface(scene,'regional-stone',region.rows,size,hollow ? 'hollow' : chapel ? 'ossuary' : 'veil')
   const passage = toolPassages[region.id as keyof typeof toolPassages]
   if (passage) {
     const x = (passage.first - .38)*size, y = (passage.row + .5)*size, open = tool === passage.tool
@@ -56,11 +34,10 @@ function paintCavern(scene: PhaserAPI.Scene, region: CampaignRegion, tool?: Fiel
     scene.add.text(x,y+12,passage.name + ' · ' + (open ? 'open' : tools[passage.tool]), {fontFamily:'Georgia, serif',fontSize:'10px',color:'#dfd0ad'}).setOrigin(.5,0)
   }
   const { entry, mooring, pocket } = region
-  for (const site of [entry, mooring]) {
-    ink.fillStyle(0x70604d).fillRect(site.x - 23, site.y + 5, 46, 8)
-    ink.lineStyle(2, 0xe2bd7b).lineBetween(site.x - 22, site.y + 4, site.x + 22, site.y + 4)
-    ink.lineStyle(2, 0xc0a177).strokeCircle(site.x, site.y, 5)
-  }
+  const landings=[entry,mooring].map(site=>{
+    const image=scene.add.image(site.x,site.y+4,'prop-landing')
+    return image.setDisplaySize(58,58*image.height/image.width)
+  })
   for (const gate of region.sealedGates) {
     ink.lineStyle(3, 0xb79d7b).strokeRoundedRect(gate.x - 15, gate.y - 23, 30, 40, 12)
     ink.lineBetween(gate.x - 11, gate.y - 13, gate.x + 12, gate.y + 12).lineBetween(gate.x + 11, gate.y - 13, gate.x - 12, gate.y + 12)
@@ -75,6 +52,7 @@ function paintCavern(scene: PhaserAPI.Scene, region: CampaignRegion, tool?: Fiel
   for (const [site, label] of labels) {
     scene.add.text(site.x, site.y + (site === pocket ? 46 : 16), label, { fontFamily: 'Georgia, serif', fontSize: '12px', color: '#d9d0b8' }).setOrigin(.5, 0)
   }
+  return {landings,surface}
 }
 
 const quarryTint = {
@@ -143,12 +121,7 @@ function paintCatch(ink: Ink, s: ExpeditionFrame, reduced: boolean, pose: ChainP
     if (target.id === 'hollow-leviathan' && (s.bossPhase ?? 1)>1) {
       for (let i=0;i<(s.bossPhase ?? 1);i++) ink.fillStyle(0xf1e7ad).fillCircle(x-4+i*4,y-target.radius-4,1.5)
     }
-    if (target.id === 'reliquary' || target.id === 'cursed-reliquary') {
-      ink.fillStyle(target.id === 'cursed-reliquary' ? 0x865965 : 0x397370).fillRoundedRect(x - 13, y - 10, 26, 22, 3)
-      ink.lineStyle(2, 0xf0c885).strokeRoundedRect(x - 13, y - 10, 26, 22, 3)
-      ink.lineStyle(2, 0xe0b275).lineBetween(x - 11, y - 8, x + 11, y + 10).lineBetween(x - 11, y + 10, x + 11, y - 8)
-      ink.fillStyle(0xdcecae).fillCircle(x, y, 3)
-    } else if (target.id === 'mawspawn' || target.id === 'hollow-leviathan') {
+    if (target.id === 'mawspawn' || target.id === 'hollow-leviathan') {
       if (s.cue.startsWith('Lunge!')) ink.lineStyle(2,0xfdb38f)
         .strokeTriangle(x,y-target.radius-10,x-6,y-target.radius,x+6,y-target.radius)
       if (s.cue.startsWith('Mantle exposed')) ink.lineStyle(2,0x9af2df).strokeEllipse(x,y,target.radius*1.75,target.radius*1.4)
@@ -258,7 +231,12 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
     private nameplate?: PhaserAPI.GameObjects.Text
     private hook?: PhaserAPI.GameObjects.Image
     private shoal?: Shoal
+    private cavern!:ReturnType<typeof paintCavern>
+    private cargo?: PhaserAPI.GameObjects.Image
+    private lightingFrame?: CinematicFrame
     preload() {
+      this.load.image('cinematic-backdrop','./'+region.id+'-backdrop.webp')
+      for(const key of ['shale-albedo','prop-landing','prop-reliquary',...ledgeMaterials])this.load.image(key,'./'+key+'.webp')
       this.load.image('hollow-hook','./brass-hook.webp')
       const eligible: readonly string[] = allOrders[options.order].targets
       const sheets = regionalModels.filter(id => eligible.includes(id) ||
@@ -267,7 +245,20 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
         {frameWidth:swimFrameSize,frameHeight:swimFrameSize})
     }
     create() {
-      paintCavern(this, region, options.kit?.tool)
+      this.cavern=paintCavern(this, region, options.kit?.tool)
+      this.cargo=this.add.image(0,0,'prop-reliquary').setVisible(false).setDepth(1)
+      this.cargo.setDisplaySize(43,43*this.cargo.height/this.cargo.width)
+      const lighting=createCinematicRenderer(this.game.canvas)
+      const afterRender=()=>{if(this.lightingFrame)lighting.render(this.lightingFrame)}
+      this.game.events.on('postrender',afterRender)
+      const releaseLighting=()=>{
+        this.events.off('shutdown',releaseLighting)
+        this.events.off('destroy',releaseLighting)
+        this.game.events.off('postrender',afterRender)
+        lighting.dispose()
+      }
+      this.events.once('shutdown',releaseLighting)
+      this.events.once('destroy',releaseLighting)
       this.shoal = createCreatureSprites(this,1)
       this.marks = this.add.graphics().setDepth(2)
       this.nameplate = this.add.text(0,0,'',{fontFamily:'Georgia, serif',fontSize:'12px',color:'#f2e7c9',backgroundColor:'#211f27',padding:{x:3,y:1}}).setOrigin(.5,1).setVisible(false).setDepth(3)
@@ -291,11 +282,18 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
       }
       if (disposed) return
       const w = Math.max(1, host.clientWidth), h = Math.max(1, host.clientHeight)
-      if (this.scale.width !== w || this.scale.height !== h) this.scale.resize(w, h)
+      const density=Math.min(2,window.devicePixelRatio)
+      const width=Math.round(w*density),height=Math.round(h*density)
+      if (this.scale.width !== width || this.scale.height !== height) {
+        this.scale.resize(width,height)
+        this.game.canvas.style.width='100%'
+        this.game.canvas.style.height='100%'
+      }
       zoom = Math.max(.75, Math.min(1.65, w / 440))
       cameraX = Math.max(0, Math.min(region.width - w / zoom, state.hook.x - w / zoom / 2))
       cameraY = Math.max(0, Math.min(region.height - h / zoom, state.hook.y - h / zoom * .44))
-      this.cameras.main.setScroll(cameraX, cameraY).setZoom(zoom)
+      this.cavern.surface.track(reduceMotion())
+      this.cameras.main.setScroll(cameraX, cameraY).setZoom(zoom*density)
       const blend = !blocked && !paused && lastState.phase === state.phase && state.tick === lastState.tick+1 &&
         state.route.length === lastState.route.length && state.route.slice(0,-1).every((p,i) =>
           p.x === lastState.route[i].x && p.y === lastState.route[i].y) ? Math.max(0,accumulator/step) : 1
@@ -311,6 +309,20 @@ export function mountExpeditionScene(host: HTMLElement, options: Options,
       if (named && marked) this.nameplate?.setText(named.name).setPosition(marked.x,marked.y-marked.radius-17)
       const eye = chainPose.chain.at(-1) ?? state.hook
       this.hook.setPosition(eye.x, eye.y).setRotation(chainPose.angle)
+      const target=state.targets.find(t=>t.id==='reliquary'||t.id==='cursed-reliquary')
+      this.cargo?.setVisible(Boolean(target))
+      if(target)this.cargo?.setPosition(target.x,target.y).setTint(target.id==='cursed-reliquary'?0xf4aac1:0xffffff)
+      const actors:CinematicActor[]=[...this.cavern.surface.growth,...this.shoal.lightingActors()]
+      for(const [index,image] of [...this.cavern.landings,this.cargo,this.hook].entries()){
+        if(!image?.visible)continue
+        actors.push({id:'regional-prop-'+index,material:image===this.hook?'hook':image.texture.key,
+          x:image.x,y:image.y,radius:image.displayWidth/2,width:image.displayWidth,height:image.displayHeight,
+          pivotX:image.originX,pivotY:image.originY,rotation:image.rotation})
+      }
+      this.lightingFrame={tick:state.tick,reducedMotion:reduceMotion(),origin:{x:cameraX,y:cameraY},
+        view:{width:w/zoom,height:h/zoom},light:eye,opening:region.entry,
+        region:region.id==='hollow'?'hollow':region.id==='ossuary'?'ossuary':'veil',
+        actors,chain:chainPose.chain,terrain:{rows:region.rows,tileSize:region.tileSize}}
     }
   }
   const game = new Phaser.Game({ parent: host, type: choosePhaserRenderer(Phaser), width: host.clientWidth || 360, height: host.clientHeight || 400,

@@ -1,3 +1,5 @@
+import { createCinematicRenderer, type CinematicActor } from './cinematic-renderer.js'
+import { cavernSurface, ledgeMaterials } from './cavern-surface.js'
 import { choosePhaserRenderer } from './phaser-backend.js'
 import { createCreatureSprites, sheetKey, swimFrameSize, vergeModels } from './creature-sprites.js'
 import { whiteEel } from './chase-items.js'
@@ -53,73 +55,12 @@ function makeLanternLight(scene: PhaserAPI.Scene) {
   }
 }
 
-function terrain(scene: PhaserAPI.Scene, layoutSeed?: number, grateOpen = false) {
-  const ink = scene.make.graphics()
-  const rows = cavernRows(layoutSeed, grateOpen)
-  const { tileSize: size, width, height, origin } = verge
-  ink.fillStyle(0x182929).fillRect(0, 0, width, height)
-  for (let row = 0; row < rows.length; row++) {
-    for (let col = 0; col < rows[row].length; col++) {
-      const x = col * size, y = row * size
-      const grain = Math.abs(Math.floor(Math.sin(col * 174.3 + row * 23.1) * 3347)) % 29
-      if (rows[row][col] === '.') {
-        // Broken masonry joints and sediment marks in the back of the shaft.
-        if (grain % 3 === 0) {
-          ink.lineStyle(1, 0x60756b, .22).lineBetween(x + grain, y + 9, x + 41, y + 9)
-          ink.lineBetween(x + grain, y + 9, x + grain - 2, y + 19)
-        }
-        ink.fillStyle(0x8da594, .32).fillCircle(x + 8 + grain, y + (grain * 7) % 43, .8)
-        continue
-      }
-      ink.fillStyle(0x202a28).fillRect(x, y, size, size)
-      if (grain % 2) {
-        const fracture = [{ x: x + 1, y: y + 8 + grain }, { x: x + 11, y: y + 4 + grain },
-          { x: x + 18, y: y + 5 + grain }, { x: x + 28 + grain / 2, y: y + grain - 3 }]
-        tracePath(ink.lineStyle(1.5, 0x37433c, .8), fracture).strokePath()
-      }
-      const edge = (x1: number, y1: number, x2: number, y2: number) => {
-        const inwardX = Math.sign(x + size / 2 - (x1 + x2) / 2)
-        const inwardY = Math.sign(y + size / 2 - (y1 + y2) / 2)
-        const ridge = (offset: number) => ({ x: x1 + (x2 - x1) * offset, y: y1 + (y2 - y1) * offset })
-        const a = ridge(.22), b = ridge(.63)
-        const band = [{ x: x1, y: y1 }, { x: x2, y: y2 },
-          { x: x2 + 6 * inwardX, y: y2 + 6 * inwardY },
-          { x: b.x + (10 + grain / 2) * inwardX, y: b.y + (10 + grain / 2) * inwardY },
-          { x: a.x + (6 + grain / 3) * inwardX, y: a.y + (6 + grain / 3) * inwardY },
-          { x: x1 + 6 * inwardX, y: y1 + 6 * inwardY }]
-        tracePath(ink.fillStyle(0x34433b), band).closePath().fillPath()
-        tracePath(ink.lineStyle(1, 0x64705f), band.slice(2)).strokePath()
-        ink.lineStyle(2.4, 0x71816c).lineBetween(x1, y1, x2, y2)
-      }
-      if (rows[row - 1]?.[col] === '.') edge(x, y, x + size, y)
-      if (rows[row + 1]?.[col] === '.') edge(x, y + size, x + size, y + size)
-      if (rows[row][col - 1] === '.') edge(x, y, x, y + size)
-      if (rows[row][col + 1] === '.') edge(x + size, y, x + size, y + size)
-    }
-  }
-  ink.fillStyle(0x999883).fillRect(origin.x - 66, origin.y - 22, 132, 5)
-  ink.lineStyle(3, 0xaaa58a).strokeTriangle(origin.x - 15, origin.y - 18, origin.x + 15, origin.y - 18, origin.x, origin.y)
-  ink.fillStyle(0x383f37).fillCircle(origin.x, origin.y - 7, 10)
-  ink.lineStyle(2, 0xcaa570).strokeCircle(origin.x, origin.y - 7, 9)
-  for (const side of [-1, 1]) {
-    const x = origin.x + side * 55
-    ink.lineStyle(1, 0x8c8067).lineBetween(x, origin.y - 17, x, origin.y - 4)
-    for (let radius = 22; radius >= 6; radius -= 4) ink.fillStyle(0xffc684, .022).fillCircle(x, origin.y, radius)
-    ink.fillStyle(0xb9996e).fillRect(x - 3, origin.y - 5, 6, 9)
-    ink.fillStyle(0xffdfa2).fillRect(x - 1.7, origin.y - 3, 3.4, 5)
-  }
-  ink.generateTexture('verge-terrain', width, height)
-  ink.destroy()
-  const surface = scene.textures.get('verge-terrain') as PhaserAPI.Textures.CanvasTexture
-  const ctx = surface.getContext(), shale = scene.textures.get('shale').getSourceImage() as HTMLImageElement
-  ctx.save()
-  ctx.globalAlpha = .65
-  rows.forEach((row, y) => [...row].forEach((cell, x) => {
-    if (cell === '#') ctx.drawImage(shale, (x % 4) * 96, (y % 4) * 96, 96, 96, x * size + 2, y * size + 2, size - 4, size - 4)
-  }))
-  ctx.restore()
-  surface.refresh()
-  return scene.add.image(0, 0, 'verge-terrain').setOrigin(0).setDepth(-1)
+function visibleRows(seed?:number,grateOpen=false,passageOpen=false) {
+  const rows=cavernRows(seed,grateOpen)
+  if(!passageOpen)return rows
+  const col=weakPassage.x/verge.tileSize
+  return rows.map((row,i)=>i*verge.tileSize>=weakPassage.y && i*verge.tileSize<weakPassage.y+weakPassage.height ?
+    row.slice(0,col)+'.'+row.slice(col+1):row)
 }
 
 function drawCurrents(ink: PhaserAPI.GameObjects.Graphics, origin: Point, width: number, height: number, tick: number, reduced: boolean, layoutSeed?: number, grateOpen = false) {
@@ -132,31 +73,23 @@ function drawCurrents(ink: PhaserAPI.GameObjects.Graphics, origin: Point, width:
     for (let col = Math.floor(origin.x / tileSize); col < endCol; col++) {
       if (rows[row][col] !== '.') continue
       const seed = 31 * row + 17 * col
-      const center = { x: (col + .5) * tileSize + seed % 11 - 5, y: (row + .5) * tileSize + seed % 9 - 4 }
+      const variation=((seed*2654435761)>>>0)/4294967296
+      const center={x:(col+.18+.65*variation)*tileSize,y:(row+.15+.68*((variation*13)%1))*tileSize}
       const flow = waterCurrent(center, reduced ? 0 : tick, layoutSeed)
       const speed = Math.hypot(flow.x, flow.y)
       if (speed < 1) continue
       const dx = flow.x / speed, dy = flow.y / speed
-      const progress = reduced ? .5 : (tick + seed) % 90 / 90
-      const alpha = Math.min(.52, speed / 60) * Math.sin(progress * Math.PI)
-      const x = center.x + (progress - .5) * 14 * dx, y = center.y + (progress - .5) * 14 * dy
+      const life=80+Math.floor(variation*44)
+      const progress=reduced?.55:(tick+seed)%life/life
+      const alpha = Math.min(.34, speed / 85) * Math.sin(progress * Math.PI)
+      const x = center.x + (progress - .5) * 24 * dx, y = center.y + (progress - .5) * 24 * dy
       const length = Math.min(10, 3 + speed / 5)
-      ink.lineStyle(1.2, 0x91c1ad, alpha).lineBetween(x - length * dx, y - length * dy, x, y)
-      ink.lineBetween(x, y, x - 3 * dx - 2 * dy, y - 3 * dy + 2 * dx)
+      // Waterborne flecks have a bright leading edge and a tapered wake.
+      ink.lineStyle(.75,0x9bbfb5,alpha*.55).lineBetween(x-length*dx,y-length*dy,x,y)
+      ink.fillStyle(0xb8d3c0,alpha).fillEllipse(x,y,1+variation,1.2)
+      if(speed>15 && variation>.72)ink.lineStyle(1,0xb3c9ba,alpha*.82).lineBetween(x,y,x-2.4*dx-dy,y-2.4*dy+dx)
     }
   }
-}
-
-function drawBell(ink: PhaserAPI.GameObjects.Graphics, { x, y }: Point) {
-  const top = y - 24
-  ink.lineStyle(1.6, 0xb8a180).lineBetween(verge.origin.x, verge.origin.y - 6, verge.origin.x, top)
-  ink.lineBetween(verge.origin.x, top, x, top)
-  if (x !== verge.origin.x) ink.fillStyle(0x8c856c).fillCircle(verge.origin.x, top, 3)
-  ink.fillStyle(0x927a54).fillCircle(x, y - 15, 10).fillRect(x - 10, y - 15, 20, 13)
-  ink.lineStyle(2, 0x594e3d).lineBetween(x - 8, y - 9, x - 8, y - 4).lineBetween(x + 8, y - 9, x + 8, y - 4)
-  ink.lineStyle(2, 0xeac48b).strokeCircle(x, y - 14, 4)
-  ink.fillStyle(0x345557).fillCircle(x, y - 14, 3)
-  ink.fillStyle(0xcfa66f).fillRect(x - 13, y - 4, 26, 4)
 }
 
 // The authored shaft runs beneath the first fork. Only its breakable section
@@ -165,7 +98,6 @@ function drawPassage(ink: PhaserAPI.GameObjects.Graphics, open: boolean) {
   const { x, y, width, height } = weakPassage
   ink.clear()
   if (open) {
-    ink.fillStyle(0x182929).fillRect(x, y - 2, width, height + 4)
     ink.lineStyle(2, 0x698273).lineBetween(x, y, x, y + height)
     ink.lineBetween(x + width, y, x + width, y + height)
   } else {
@@ -185,7 +117,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
     script.onerror = () => reject(new Error('Phaser could not load'))
     document.head.append(script)
   })
-  const images = await Promise.all(['hook','shale',...vergeModels.map(sheetKey)].map(async id => {
+  const images = await Promise.all(['hook','shale','cinematic-backdrop','prop-bell','prop-winch','prop-landing',...ledgeMaterials,'shale-albedo',...vergeModels.map(sheetKey)].map(async id => {
     const image = new Image()
     const art: Record<string, string> = { hook: 'brass-hook.webp', shale: 'verge-shale.webp' }
     image.src = './' + (art[id] ?? id + '.webp')
@@ -200,11 +132,18 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             if (id.startsWith('creature-')) this.textures.addSpriteSheet(id,image,{frameWidth:swimFrameSize,frameHeight:swimFrameSize})
             else this.textures.addImage(id,image)
           }
-          let background = terrain(this), layoutSeed: number | undefined, grateOpen = false
+          let layoutSeed:number|undefined,grateOpen=false,passageOpen=false
+          let rows=visibleRows(),background=cavernSurface(this,'verge-terrain',rows,verge.tileSize,'verge',verge.origin)
+          const optics=createCinematicRenderer(this.game.canvas)
+          this.events.once('shutdown',()=>optics.dispose())
           const passage = this.add.graphics()
           let lastPassage: boolean | undefined
           const currents = this.add.graphics()
           const landing = this.add.graphics()
+          const dock=this.add.image(vergeMooring.x,vergeMooring.y+3,'prop-landing')
+          dock.setDisplaySize(52,52*dock.height/dock.width)
+          const bell=this.add.image(0,0,'prop-bell').setOrigin(.5,.90)
+          bell.setDisplaySize(29,29*bell.height/bell.width)
           const landingLabel = this.add.text(vergeMooring.x, vergeMooring.y + 13, vergeMooring.name, {
             fontFamily: 'Georgia, serif', fontSize: '12px', color: '#f1dfbc', backgroundColor: '#1c2825', padding: { x: 4, y: 1 },
           }).setOrigin(.5, 0)
@@ -229,12 +168,14 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
           }
           queueMicrotask(() => this.game.loop.sleep())
           resolve({ worldToScreen, screenToWorld, visible, draw: (state, reduced, ridingBell, pose) => {
-            if (layoutSeed !== state.layoutSeed || grateOpen !== Boolean(state.chaseItems?.grateOpen)) {
+            if (layoutSeed !== state.layoutSeed || passageOpen !== Boolean(state.passage?.open) || grateOpen !== Boolean(state.chaseItems?.grateOpen)) {
               grateOpen = Boolean(state.chaseItems?.grateOpen)
               layoutSeed = state.layoutSeed
               background.destroy()
               this.textures.remove('verge-terrain')
-              background = terrain(this, layoutSeed, grateOpen)
+              passageOpen=Boolean(state.passage?.open)
+              rows=visibleRows(layoutSeed,grateOpen,passageOpen)
+              background=cavernSurface(this,'verge-terrain',rows,verge.tileSize,'verge',verge.origin)
             }
             const resized = width !== host.clientWidth || height !== host.clientHeight
             if (resized) {
@@ -261,6 +202,7 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             origin.x = clamp(origin.x, 0, Math.max(0, verge.width - w))
             origin.y = clamp(origin.y, 0, Math.max(0, verge.height - h))
             camera.setScroll(origin.x, origin.y)
+            background.track(reduced)
             if (lastPassage !== state.passage?.open) {
               lastPassage = state.passage?.open
               if (lastPassage === undefined) passage.clear()
@@ -270,17 +212,13 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             drawLight(focus, state.lantern?.radius, state.lamp)
             landing.clear()
             landingLabel.setVisible(Boolean(state.mooring))
-            if (state.mooring) {
-              const { x, y } = vergeMooring
-              const color = state.mooring.open ? 0xf1bd7d : 0xa99b83
-              landing.fillStyle(0x28362d).fillRect(x - 23, y + 3, 46, 6)
-              landing.lineStyle(2, color).lineBetween(x - 23, y + 3, x + 23, y + 3)
-              landing.lineStyle(2, color).strokeCircle(x, y, 4)
-              for (const side of [-1, 1]) {
-                landing.fillStyle(color).fillRect(x + 20 * side - 2, y - 4, 4, 7)
-              }
-              if (ridingBell) drawBell(landing, ridingBell)
-              else if (state.mooring.bank === vergeMooring.id) drawBell(landing, vergeMooring)
+            dock.setVisible(Boolean(state.mooring))
+            const vehicle = ridingBell ?? (state.mooring?.bank===vergeMooring.id ? vergeMooring : undefined)
+            bell.setVisible(Boolean(vehicle))
+            if (vehicle) {
+              bell.setPosition(vehicle.x,vehicle.y)
+              landing.lineStyle(1.2,0xb39671).lineBetween(verge.origin.x,verge.origin.y-6,verge.origin.x,vehicle.y-bell.displayHeight*.85)
+              landing.lineBetween(verge.origin.x,vehicle.y-bell.displayHeight*.85,vehicle.x,vehicle.y-bell.displayHeight*.85)
             }
             const tension = state.capture?.tension ?? 0
             const { chain, angle } = pose ?? { chain: state.route, angle: 0 }
@@ -313,7 +251,10 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
               if (ridingBell || !inLanternLight(state, t)) continue
               const model = t.id === whiteEel.id ? 'white-eel' : t.id === emberWisp.id ? 'ember-wisp' : t.species
               const danger = state.contact?.targetId===t.id ? state.threat?.stage : undefined
-              sprites.show(t.id,model,t,t.radius*2.65,state.tick,reduced, danger==='active' ? 0xffccb0 : 0xffffff,danger)
+              // The Wisp's tendrils and Gutfin's fork occupy much of their atlas
+              // cells. Keep the visible bodies close to their contact diameters.
+              const bodySize=t.radius*(t.species==='wisp'?3.55:t.species==='gutfin'?3.65:2.95)
+              sprites.show(t.id,model,t,bodySize,state.tick,reduced, danger==='active' ? 0xffccb0 : 0xffffff,danger)
               if (t.id === emberWisp.id) {
                 marks.lineStyle(1, 0xffb365, .8).strokeCircle(t.x, t.y, t.radius + 2)
                 marks.fillStyle(0xffb365).fillCircle(t.x, t.y - t.radius - 6, 2)
@@ -330,6 +271,16 @@ export async function mountDive(host: HTMLElement): Promise<DiveRenderer> {
             renderer.preRender()
             scene.render(renderer)
             renderer.postRender()
+            const actors:CinematicActor[]=[...background.growth,...sprites.lightingActors()]
+            const winch=this.textures.get('prop-winch').getSourceImage() as HTMLImageElement
+            const winchHeight=146*winch.height/winch.width
+            actors.unshift({id:'winch',material:'prop-winch',x:verge.origin.x,y:verge.origin.y-.22*winchHeight,radius:73,width:146,height:winchHeight})
+            for(const image of [dock,bell,hook]) if(image.visible) actors.push({
+              id:image.texture.key,material:image.texture.key,x:image.x,y:image.y,radius:image.displayWidth/2,
+              width:image.displayWidth,height:image.displayHeight,rotation:image.rotation,pivotX:image.originX,pivotY:image.originY
+            })
+            optics.render({tick:state.tick,reducedMotion:reduced,origin,view:{width:w,height:h},light:focus,
+              region:'verge',opening:verge.origin,actors,chain:ridingBell?undefined:chain,terrain:{rows,tileSize:verge.tileSize}})
           } })
         } catch (error) { reject(error) }
       }

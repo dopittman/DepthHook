@@ -33,3 +33,11 @@ The playable actors use original posed meshes authored in [creature-meshes.mjs](
 Run `node scripts/model-creatures.mjs` with Node.js and FFmpeg with libwebp to rebuild [the atlases](creatures). Pass one or more model IDs to rebake individual animals. Each lossless 1024 × 1024 WebP contains eight 128 px columns of stroke phases and eight rows starting east and turning clockwise. The Gutfin’s fins and Chain-Eater’s mouth are extended at column 2 and closed at column 6, counting from zero. The game uses those poses for its warning and attack cues. Regional quarry colors and field marks identify the named forms of the underlying species.
 
 After building, `node scripts/preview-creatures.mjs` produces an [eight-second turntable](../packages/media/creature-swims.mp4). The browser check `node scripts/creature-check.mjs` inspects every pose and verifies facing, movement and animation on live actors.
+
+## Submerged cavern materials
+
+The four flooded-mine backdrops, the basalt color surface and the winch, landing, Bell and reliquary cutouts are original generated artwork. The shaft practice image uses the Verge painting and winch. The rear paintings scroll behind the playable rock surface. The foreground color and relief share world coordinates, including the seeded turns and opened passages.
+
+Run `node scripts/bake-cavern-materials.mjs` to rebuild the cavern and hardware materials with FFmpeg. The procedural environment uses linear radiance and an equirectangular RGBE encoding. The specular probe contains nine GGX-filtered mip levels. A separate cosine-convolved image supplies diffuse irradiance. The browser decodes both locally. Run `node scripts/model-creatures.mjs --materials` to bake the creature surfaces from the same poses as the color atlases. Red and green store the normal direction, blue stores roughness and alpha stores silhouette coverage.
+
+`node scripts/model-creatures.mjs --albedo` bakes unlit pigment and authored emission for the third lighting buffer. `node scripts/model-creatures.mjs --inspect` checks alignment with the normal maps across all 768 poses. The plated Chain-Eater, membranous Wisp and fork-tailed Gutfin preserve their attack and swimming poses through all three bakes. The three original ledge cutouts use the same material generator as the winch. The renderer feathers their bases into the illuminated rock.

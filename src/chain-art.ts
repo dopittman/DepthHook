@@ -7,7 +7,7 @@ export interface ChainPose {
 }
 
 type Ink = PhaserAPI.GameObjects.Graphics
-type Link = { x: number, y: number, dx: number, dy: number }
+export type Link = { x: number, y: number, dx: number, dy: number }
 
 // Sample from the shackle so new links pay out at the winch.
 const pitch = 5.2
@@ -29,7 +29,7 @@ function traceLinks(ink: Ink, links: Link[], width: number, profile: number[][],
   ink.strokePath()
 }
 
-export function drawSteelChain(ink: Ink, chain: readonly Point[], tension: number) {
+export function steelLinks(chain: readonly Point[]): Link[] {
   const rings: Link[] = []
   let distanceToRing = pitch * .5
   for (let i = chain.length - 1; i > 0; i--) {
@@ -45,7 +45,6 @@ export function drawSteelChain(ink: Ink, chain: readonly Point[], tension: numbe
 
   // Orient each rigid ring between its neighbours. This keeps it pivoting
   // through a bend even while its centre crosses a simulation joint.
-  const broad: Link[] = [], edge: Link[] = []
   for (let i = 0; i < rings.length; i++) {
     const a = rings[i - 1] ?? chain[chain.length - 1]
     const b = rings[i + 1] ?? chain[0]
@@ -55,9 +54,13 @@ export function drawSteelChain(ink: Ink, chain: readonly Point[], tension: numbe
       ring.dx = (b.x - a.x) / separation
       ring.dy = (b.y - a.y) / separation
     }
-    const group = i % 2 ? broad : edge
-    group.push(ring)
   }
+  return rings
+}
+
+export function drawSteelChain(ink: Ink, chain: readonly Point[], tension: number) {
+  const broad:Link[]=[], edge:Link[]=[]
+  steelLinks(chain).forEach((ring,i)=>(i%2 ? broad : edge).push(ring))
 
   const strained = tension > 70
   // Edge-on links sit inside open faces. An occlusion stroke and narrow

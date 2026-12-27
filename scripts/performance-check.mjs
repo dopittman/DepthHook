@@ -84,24 +84,28 @@ validateProfile(stash)
 const server = await serve(), base = 'http://127.0.0.1:' + server.address().port
 let browser
 try {
-  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--enable-precise-memory-info'] })
-  console.log('Headless Chromium ' + browser.version() + ' · ' + os.platform() + '/' + os.arch() + ' · ' + os.cpus()[0].model + ' · 256 map combinations · 40 seeded rig pairs at 30/60 fps')
+  const metal=process.env.GRAVEHOOK_METAL==='1'
+  browser = await chromium.launch({ channel:metal?'chrome':undefined, headless:!metal,
+    args: [metal?'--use-angle=metal':'--enable-unsafe-swiftshader','--enable-precise-memory-info'] })
+  console.log((metal?'Metal Chrome ':'Headless Chromium ') + browser.version() + ' · ' + os.platform() + '/' + os.arch() + ' · ' + os.cpus()[0].model + ' · 256 map combinations · 40 seeded rig pairs at 30/60 fps')
   console.log('Longest charted route ' + (worst.route.length / 10).toFixed(1) + ' m (seed ' + worst.seed + '), ' + worst.mostPins +
     ' maximum route points, ' + longChain.chain.length + ' rendered long-chain points, ' + spectral.snapshot.targets.length +
     ' concurrent targets and ' + spectral.events + ' events through spectral echo latch.')
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
-    const page = await browser.newPage({ viewport, hasTouch: viewport.width < 500 })
+    const page = await browser.newPage({ viewport, deviceScaleFactor:viewport.width<500?2:1, hasTouch: viewport.width < 500 })
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Performance.enable')
-    await page.route('**/budget-cavern.html', route => route.fulfill({
+    await page.route('**/budget-cavern.html*', route => route.fulfill({
       contentType: 'text/html', body:
         '<meta name="viewport" content="width=device-width,initial-scale=1"><script type="importmap">{"imports":{"@dimforge/rapier2d-compat":"./rapier-vendor.js"}}</script><div id="stage" style="width:min(100%,720px);height:480px"></div>'
     }))
     const override = process.env.GRAVEHOOK_GRAPHICS
-    const query = ['webgl','canvas'].includes(override) ? '?graphics=' + override : ''
-    await page.goto(base + '/budget-cavern.html' + query)
+    const query = new URLSearchParams()
+    if(['webgl','canvas'].includes(override)) query.set('graphics',override)
+    if(process.env.GRAVEHOOK_LIGHTING)query.set('lighting',process.env.GRAVEHOOK_LIGHTING)
+    await page.goto(base + '/budget-cavern.html?' + query)
     const report = await page.evaluate(async ({ long, spectral }) => {
       const { mountDive } = await import('./dive-renderer.js'), host = document.querySelector('#stage')
       const { mountExpeditionScene } = await import('./expedition-scene.js')
@@ -154,11 +158,11 @@ try {
           maxCanvas = Math.max(maxCanvas, regionHost.querySelectorAll('canvas').length)
           scene.dispose()
           for (let n = 0; n < 12 && regionHost.querySelector('canvas'); n++)await nextFrame()
-          if (regionHost.querySelector('canvas')) throw Error('Retired regional canvas still live')
+          if(regionHost.querySelector('canvas,[data-cinematic]'))throw Error('Retired regional rendering surface still live')
           peakHeap = Math.max(peakHeap, performance.memory?.usedJSHeapSize ?? 0)
         }
       } finally { Phaser.Game = original; regionHost.remove() }
-      return { backend, readyMs: Math.round(ready), scores, peakJSHeapMiB: Math.round(peakHeap / 1048576), maxChildren, maxText, maxParticleEmitters: maxParticles, maxCanvas }
+      return { backend, lighting:canvas.dataset.lighting, device:canvas.dataset.lightingDevice, resolution:canvas.dataset.lightingResolution, lightingError:canvas.dataset.lightingError, readyMs: Math.round(ready), scores, peakJSHeapMiB: Math.round(peakHeap / 1048576), maxChildren, maxText, maxParticleEmitters: maxParticles, maxCanvas }
     }, { long, spectral: spectral.snapshot })
     assert.ok(report.maxChildren > 0 && report.maxChildren <= 24 && report.maxText <= 10 && report.maxCanvas === 1 && report.maxParticleEmitters === 0)
     await page.goto(base + '/')

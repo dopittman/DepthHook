@@ -1,9 +1,10 @@
+import { createCinematicRenderer, type CinematicActor } from './cinematic-renderer.js'
 import { createCreatureSprites, swimFrameSize } from './creature-sprites.js'
 import { choosePhaserRenderer } from './phaser-backend.js'
 import type PhaserAPI from 'phaser'
 import { chainPoints, chainColor, spoolSpoke, creatureArt, contactHalo } from './chain.js'
 import type { Point, Snapshot } from './domain.js'
-import type { ShaftAssets, ShaftRenderer } from './renderer.js'
+import { shaftWinch, type ShaftAssets, type ShaftRenderer } from './renderer.js'
 
 declare const Phaser: typeof PhaserAPI
 
@@ -24,15 +25,24 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
           this.textures.addImage('shaft', assets.shaft)
           for (const [id, image] of Object.entries(assets.creatures)) this.textures.addSpriteSheet('creature-'+id,image,{frameWidth:swimFrameSize,frameHeight:swimFrameSize})
           this.textures.addImage('hook', assets.hook)
-          this.add.image(0, 0, 'shaft').setOrigin(0)
+          this.add.image(0, 0, 'shaft').setOrigin(0).setDisplaySize(360,560)
           const marks = this.add.graphics().setDepth(2)
           const swimmers = createCreatureSprites(this,1)
-          const hook = this.add.image(180, 30, 'hook').setDepth(3)
+          const hook = this.add.image(180, 30, 'hook').setDepth(3).setDisplaySize(19,23)
+          const optics=createCinematicRenderer(this.game.canvas)
+          this.events.once('shutdown',()=>optics.dispose())
+          let last:Snapshot|undefined
           const render = () => {
             const { renderer, scene } = this.game
             renderer.preRender()
             scene.render(renderer)
             renderer.postRender()
+            if(last){
+              const actors:CinematicActor[]=swimmers.lightingActors()
+              actors.push(shaftWinch,{id:'hook',...last.hook,radius:10,width:19,height:23})
+              optics.render({tick:last.tick,reducedMotion:motion.matches,origin:{x:0,y:0},view:{width:360,height:560},
+                region:'shaft',light:last.hook,chain:chainPoints(last,motion.matches),actors})
+            }
           }
           const resize = () => {
             const width = Math.max(1, Math.round(host.clientWidth * window.devicePixelRatio))
@@ -53,6 +63,7 @@ export async function mount(host: HTMLElement, assets: ShaftAssets): Promise<Sha
           this.events.once('shutdown', () => observer.disconnect())
           resolve({
             draw: (state: Snapshot) => {
+              last=state
               const halo = contactHalo(state)
               marks.clear().lineStyle(2, chainColor(state))
               tracePath(marks, chainPoints(state, motion.matches)).strokePath()

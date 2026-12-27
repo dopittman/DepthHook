@@ -66,5 +66,11 @@ export function createCreatureSprites(scene:PhaserAPI.Scene, depth:number) {
     actor.image.setFrame(actor.cycle(model,point,tick,reduced,cue)).setPosition(point.x,point.y)
       .setDisplaySize(size,size).setVisible(true).setTint(tint)
   }
-  return {begin,show}
+  function lightingActors() {
+    return [...actors].filter(([,actor])=>actor.image.visible).map(([id,{image}])=>({
+      id, tint:image.tintTopLeft, x:image.x, y:image.y, radius:image.displayWidth/2, width:image.displayWidth,
+      height:image.displayHeight, material:image.texture.key.slice('creature-'.length), frame:Number(image.frame.name)
+    }))
+  }
+  return {begin,show,lightingActors}
 }

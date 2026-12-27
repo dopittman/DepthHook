@@ -1,5 +1,8 @@
 import type { Snapshot } from './domain.js'
 
+// Matches the winch built into the 720 × 1120 historical shaft plate.
+export const shaftWinch={id:'winch',material:'prop-winch',x:180,y:19.7,radius:47.5,width:95,height:34.5}
+
 export interface ShaftAssets {
   shaft: HTMLImageElement
   creatures: Record<string, HTMLImageElement>
@@ -23,7 +26,7 @@ export async function mountRenderer(name: 'pixi' | 'phaser', host: HTMLElement) 
     document.head.append(script)
   })
   const [shaft, wisp, gutfin, shardback, boss, hook, adapter] = await Promise.all([
-    image('shaft'), image('creature-wisp','webp'), image('creature-gutfin','webp'), image('creature-shardback','webp'), image('creature-chain-eater','webp'), image('hook'),
+    image('shaft-cinematic','webp'), image('creature-wisp','webp'), image('creature-gutfin','webp'), image('creature-shardback','webp'), image('creature-chain-eater','webp'), image('brass-hook','webp'),
     name === 'pixi' ? import('./pixi.js') : import('./phaser.js'), vendor
   ])
   return adapter.mount(host, { shaft, creatures: { wisp, gutfin, shardback, 'chain-eater': boss }, hook })

@@ -44,7 +44,7 @@ final class AssetHost {
             let route = line.count == 3 ? String(line[1]).components(separatedBy: "?")[0] : ""
             let file = route == "/" ? "index.html" : String(route.dropFirst())
             let types = ["html":"text/html", "js":"application/javascript", "css":"text/css", "svg":"image/svg+xml",
-                         "webp":"image/webp", "mp3":"audio/mpeg", "txt":"text/plain", "json":"application/json", "png":"image/png"]
+                         "rgbe":"application/octet-stream", "webp":"image/webp", "mp3":"audio/mpeg", "txt":"text/plain", "json":"application/json", "png":"image/png"]
             let url = self.root.appendingPathComponent(file)
             let valid = line.first == "GET" && route.hasPrefix("/") && file.range(of: "^[A-Za-z0-9_-]+[.][A-Za-z0-9]+$", options: .regularExpression) != nil
             let mime = types[url.pathExtension]
@@ -176,6 +176,12 @@ final class Game: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         web.callAsyncJavaScript("""
             for (let i=0; i<300 && !window.gravehookDive; i++) await new Promise(r=>setTimeout(r,100));
             if (!window.gravehookDive) throw Error(document.querySelector('#dive-hint').textContent);
+            const canvas=document.querySelector('#dive-stage canvas');
+            for(let i=0;i<100 && !canvas?.dataset.lightingReady;i++) await new Promise(r=>setTimeout(r,50));
+            if(!canvas?.dataset.lightingReady || canvas.dataset.lightingError || canvas.dataset.lightingAssetError)
+                throw Error('Offline lighting failed '+JSON.stringify(canvas?.dataset));
+            const probe=await fetch('./cavern-env.rgbe');
+            if(!probe.ok || (await probe.arrayBuffer()).byteLength!==174764) throw Error('Missing offline radiance probe');
             const store=(await import('./profile-store.js')).createProfileStore();
             const {profile}=await store.load();
             const saved=await store.save(profile,{...profile,settings:{...profile.settings,toggle:!profile.settings.toggle}});
@@ -185,7 +191,7 @@ final class Game: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             if (!exportButton) throw Error('Save export control unavailable');
             for(let i=0;i<100 && exportButton.disabled;i++) await new Promise(r=>setTimeout(r,50));
             exportButton.click();
-            return 'Phaser loaded offline; IndexedDB revision '+profile.revision+' -> '+saved.revision;
+            return 'Phaser loaded offline ('+canvas.dataset.lighting+'); IndexedDB revision '+profile.revision+' -> '+saved.revision;
             """, arguments: [:], in: nil, in: .page) { response in
                 switch response {
                 case .success(let report): self.checkReport = String(describing: report); self.finishCheckIfReady()

@@ -48,3 +48,7 @@ Build `0.1.0-8794e2a87467` adds jointed link motion and hook contact to the play
 ### Eight-direction creature update
 
 Build `0.1.0-e2a0216c5ea0` includes the modeled swimming creatures and the prior underwater chain update. It records new Verge traces as v3 and regional traces as v2. [Apple Silicon archive](../packages/Gravehook-0.1.0-e2a0216c5ea0-mac-arm64-0254343c37.zip) · [Eight-direction model preview](../packages/media/creature-swims.mp4)
+
+## Cinematic rendering candidate
+
+Build `0.1.0-814cc877e643` contains the independently reviewed lighting, creature and terrain changes. The three matched captures cover the Wisp, Gutfin and Chain-Eater. The game keeps its existing save origin and replay formats. [Rendering evidence](Rendering/Review.md) · [macOS archive](../packages/Gravehook-0.1.0-814cc877e643-mac-arm64-4bfdd63337.zip)

@@ -4,6 +4,11 @@ import { createHash } from 'node:crypto';
 import { verifyDiveRecordings } from './dive-replay.mjs';
 
 verifyDiveRecordings();
+for (const folder of ['Art/lighting','Art/materials']) {
+  for (const name of await readdir(folder)) {
+    if (/\.(webp|rgbe)$/.test(name)) await copyFile(folder + '/' + name, 'dist/' + name);
+  }
+}
 const { vergeModels, regionalModels, sheetKey } = await import('../dist/creature-sprites.js');
 for (const id of [...vergeModels, ...regionalModels]) {
   await copyFile('Art/creatures/' + id + '.webp', 'dist/' + sheetKey(id) + '.webp');
@@ -25,7 +30,7 @@ const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 await writeFile('dist/content-inventory.json', JSON.stringify(contentInventory(), null, 2));
 const compiled = new Set((await readdir('src')).filter(name=>name.endsWith('.ts')).map(name=>name.replace(/[.]ts$/,'.js')));
 const files = (await readdir('dist')).filter(name => name === 'content-inventory.json' ||
-  (name.endsWith('.js') ? compiled.has(name) || name.endsWith('-vendor.js') : /[.](html|css|svg|webp|mp3|txt)$/.test(name))).sort();
+  (name.endsWith('.js') ? compiled.has(name) || name.endsWith('-vendor.js') : /[.](html|css|svg|webp|rgbe|mp3|txt)$/.test(name))).sort();
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const entries = await Promise.all(files.map(async file => ({ file, sha256: hash(await readFile('dist/' + file)) })));
 const build = version + '-' + hash(JSON.stringify(entries)).slice(0, 12);
